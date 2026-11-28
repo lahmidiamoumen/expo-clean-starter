@@ -29,8 +29,9 @@ export interface EvidenceReceipt {
   serverTime: number;
 }
 export interface RemoteStockSource {
+  canWrite?(): Promise<Result<boolean, SyncError>>;
   push(operation: StockAdjustment): Promise<Result<MovementEntry & { serverTime: number }, SyncError>>;
   submitEvidence(operation: StockAdjustment, reason: EvidenceReason): Promise<Result<EvidenceReceipt, SyncError>>;
   pull(cursor: number): Promise<Result<StockPage, SyncError>>;
-  snapshot(operationIds?: readonly string[]): Promise<Result<StockSnapshot, SyncError>>;
+  snapshot(operationIds?: readonly string[], shouldStop?: () => boolean): Promise<Result<StockSnapshot, SyncError>>;
 }

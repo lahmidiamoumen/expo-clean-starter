@@ -49,23 +49,31 @@ export class StockSyncEngine {
     const allowed = new Set<EvidenceReason>(['revoked', 'id-reused', 'invalid-operation']);
     for (const row of this.store
       .evidenceQueue()
-      .filter((entry) => entry.retryAt <= this.now())
+      .filter((entry) => !entry.evidenceId && entry.retryAt <= this.now())
       .slice(0, 20)) {
-      if (row.evidenceId || !row.reason || !allowed.has(row.reason as EvidenceReason)) continue;
+      if (!row.reason || !allowed.has(row.reason as EvidenceReason)) continue;
       const result = await this.source.submitEvidence(row.operation, row.reason as EvidenceReason);
       if (this.stopped) return false;
       if (!result.ok) {
-        this.store.evidenceFailed(row.operation.operationId, this.now());
+        this.store.evidenceFailed(
+          row.operation.operationId,
+          this.now(),
+          result.error === 'invalid-operation' || result.error === 'id-reused',
+        );
         continue;
       }
       this.store.markEvidence(row.operation.operationId, result.value.evidenceId);
-      this.store.verified(result.value.serverTime, this.now());
     }
     const metadata = this.store.metadata();
     if (metadata.revokedAt !== null) {
       // Undecodable evidence also requires a server receipt or explicit disposal.
       if (this.store.reviewReport().every((row) => row.evidenceId !== null)) this.store.purgeOperationalData();
-      else this.store.status('revoked-evidence-pending');
+      else
+        this.store.status(
+          this.store.reviewReport().some((row) => row.evidenceRetryAt === Number.MAX_SAFE_INTEGER)
+            ? 'revoked-evidence-rejected'
+            : 'revoked-evidence-pending',
+        );
       return false;
     }
     return true;
@@ -101,15 +109,34 @@ export class StockSyncEngine {
     await this.submitEvidence();
     return false;
   }
+  private async verifyRead(serverTime: number) {
+    if (this.source.canWrite) {
+      const permission = await this.source.canWrite();
+      if (this.stopped) return false;
+      if (!permission.ok) {
+        this.store.status(permission.error);
+        return false;
+      }
+      if (!permission.value) {
+        this.store.blockWrites();
+        return false;
+      }
+    }
+    this.store.verified(serverTime, this.now());
+    return true;
+  }
   private async receiveSnapshot(minimumCursor: number) {
-    const snapshot = await this.source.snapshot(this.store.reviewReport().map((row) => row.operationId));
+    const snapshot = await this.source.snapshot(
+      this.store.reviewReport().map((row) => row.operationId),
+      () => this.stopped,
+    );
     if (this.stopped) return false;
     if (!snapshot.ok) {
       if (snapshot.error === 'revoked') return this.revoked();
       this.store.status(snapshot.error);
       return false;
     }
-    this.store.verified(snapshot.value.serverTime, this.now());
+    if (!(await this.verifyRead(snapshot.value.serverTime))) return false;
     if (snapshot.value.cursor < minimumCursor) {
       this.store.status('invalid-response');
       return false;
@@ -132,7 +159,7 @@ export class StockSyncEngine {
       this.store.status(page.error);
       return false;
     }
-    this.store.verified(page.value.serverTime, this.now());
+    if (!(await this.verifyRead(page.value.serverTime))) return false;
     applyChanges(this.store.db, this.store.tenantId, page.value.changes, page.value.cursor);
     return true;
   }

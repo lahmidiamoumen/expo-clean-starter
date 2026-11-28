@@ -42,10 +42,8 @@ revocation evidence stays encrypted until upload is acknowledged or explicitly d
 
 ## Outstanding gates
 
-The automatic Codex Stop hook currently inherits global Node 25.2.0 on this host; Jest fails
-before running tests with a localStorage initialization error. The same Stop hook passes
-under Node 26.13.1 (empty success decision, exit 0). Start Codex with Node 26 and pnpm 10.34.9
-on its PATH; the automatic launcher environment remains to be corrected.
+The default Node installation now resolves to 26.13.1 and the Stop hook passes (exit 0).
+The corrected default PATH also resolves pnpm 10.34.9; fast verification passes with both installed tools.
 
 
 `pnpm db:types` fails at `supabase gen types typescript --local --schema public` because

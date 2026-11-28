@@ -6,6 +6,12 @@ import { featureRegistrations } from './featureRegistry.generated';
 import { testEncryption } from '../shared/data/database/testEncryption';
 export function preview(): Access {
   const namespace = 'preview-' + randomUUID();
+  const principal = {
+    userId: '10000000-0000-4000-8000-000000000001',
+    tenantId: '20000000-0000-4000-8000-000000000001',
+    role: 'owner' as const,
+  };
+  const features = featureRegistrations.map((registration) => registration.preview(principal));
   return {
     mode: 'preview',
     requiresDeviceUnlock: false,
@@ -20,20 +26,10 @@ export function preview(): Access {
           memberships: [{ tenantId: '20000000-0000-4000-8000-000000000001', name: 'Example workspace', role: 'owner' }],
           close: () => Promise.resolve(),
           async select(membership) {
-            const principal = {
-              userId: '10000000-0000-4000-8000-000000000001',
-              tenantId: membership.tenantId,
-              role: membership.role,
-            };
+            if (membership.tenantId !== principal.tenantId || membership.role !== principal.role)
+              return failure('storage-unavailable');
             try {
-              return success(
-                await openWorkspace(
-                  principal,
-                  Date.now(),
-                  namespace,
-                  featureRegistrations.map((registration) => registration.preview(principal)),
-                ),
-              );
+              return success(await openWorkspace(principal, Date.now(), namespace, features));
             } catch {
               return failure('storage-unavailable');
             }

@@ -4,6 +4,33 @@ import * as syncSchema from '../shared/data/sync/outbox.schema';
 import type { Principal } from '../modules/tenancy';
 import type { Workspace } from '../presentation/workspace';
 import type { FeatureFactory, FeatureRuntime } from './features';
+import { count, eq } from 'drizzle-orm';
+import { outbox } from '../shared/data/sync/outbox.schema';
+import type { LocalDatabase } from '../shared/data/database/types';
+
+function hasUnresolvedWork(database: LocalDatabase, tenantId: string) {
+  return (database.select({ total: count() }).from(outbox).where(eq(outbox.tenantId, tenantId)).get()?.total ?? 0) > 0;
+}
+
+async function finishRevoked(
+  database: Awaited<ReturnType<typeof openWorkspaceDatabase>>,
+  runtimes: FeatureRuntime[],
+  tenantId: string,
+) {
+  await Promise.allSettled(runtimes.map((runtime) => Promise.resolve(runtime.close())));
+  if (runtimes.length > 1 && hasUnresolvedWork(database.database, tenantId)) database.close();
+  else await database.destroy();
+}
+
+async function synchronizeRuntimes(runtimes: FeatureRuntime[]) {
+  const results = await Promise.allSettled(
+    runtimes.map((runtime) => Promise.resolve().then(() => runtime.synchronize())),
+  );
+  if (results.some((result) => result.status === 'fulfilled' && result.value === 'revoked')) return 'revoked';
+  const failed = results.find((result) => result.status === 'rejected');
+  if (failed?.status === 'rejected') throw failed.reason;
+  return results.every((result) => result.status === 'fulfilled' && result.value === 'idle') ? 'idle' : 'pending';
+}
 
 function workspaceSchema(factories: readonly FeatureFactory[]) {
   const ids = new Set<string>();
@@ -11,6 +38,8 @@ function workspaceSchema(factories: readonly FeatureFactory[]) {
   for (const factory of factories) {
     if (ids.has(factory.id)) throw new Error('Duplicate feature id: ' + factory.id);
     ids.add(factory.id);
+    for (const key of Object.keys(factory.schema))
+      if (Object.hasOwn(schema, key)) throw new Error('Duplicate schema export: ' + key);
     Object.assign(schema, factory.schema);
   }
   return schema;
@@ -30,26 +59,28 @@ export async function openWorkspace(
   );
   const runtimes: FeatureRuntime[] = [];
   let terminal = false;
+  let termination: Promise<void> | null = null;
   let requestSync = () => {};
   try {
     for (const factory of factories)
       runtimes.push(
         factory.open({ database: database.database, principal, verifiedAt, requestSync: () => requestSync() }),
       );
-    const terminateRevoked = async () => {
-      if (terminal) return;
+    const terminateRevoked = () => {
       terminal = true;
-      await Promise.allSettled(runtimes.map((runtime) => Promise.resolve(runtime.close())));
-      await database.destroy();
+      return (termination ??= finishRevoked(database, runtimes, principal.tenantId).catch((error: unknown) => {
+        termination = null;
+        throw error;
+      }));
     };
     const runFeatures = async () => {
       if (terminal) return true;
-      const states = await Promise.all(runtimes.map((runtime) => runtime.synchronize()));
-      if (states.includes('revoked')) {
+      const state = await synchronizeRuntimes(runtimes);
+      if (state === 'revoked') {
         await terminateRevoked();
         return true;
       }
-      return states.every((state) => state === 'idle');
+      return state === 'idle';
     };
     const stopScheduler = scheduleSync(runFeatures);
     requestSync = () => {
@@ -59,17 +90,19 @@ export async function openWorkspace(
     return {
       principal,
       features: runtimes,
-      synchronize: async () => {
-        await runFeatures();
-      },
+      synchronize: () => runFeatures().then(() => undefined),
       close: () =>
         (closing ??= (async () => {
           stopScheduler();
-          if (!terminal) {
+          if (terminal) await terminateRevoked();
+          else {
             await Promise.allSettled(runtimes.map((runtime) => Promise.resolve(runtime.close())));
             database.close();
           }
-        })()),
+        })().catch((error: unknown) => {
+          closing = null;
+          throw error;
+        })),
     };
   } catch (error) {
     await Promise.allSettled(runtimes.map((runtime) => Promise.resolve(runtime.close())));

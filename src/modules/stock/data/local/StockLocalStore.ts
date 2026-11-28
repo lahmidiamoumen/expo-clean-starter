@@ -6,6 +6,7 @@ import type { StockAdjustment } from '../../domain/StockAdjustment';
 import { readAdjustment } from './stock.mapper';
 import { OutboxStore } from '../../../../shared/data/sync/OutboxStore';
 import { stockFeatureId as featureId, stockOperationKind as operationKind } from '../stockProtocol';
+import { reportError } from '../../../../shared/data/reportError';
 
 export class StockLocalStore {
   readonly listeners = new Set<() => void>();
@@ -17,7 +18,13 @@ export class StockLocalStore {
     this.operations = new OutboxStore(db, tenantId);
   }
   changed() {
-    for (const listener of this.listeners) listener();
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {
+        reportError('stock.local', 'observer-failed');
+      }
+    }
   }
   initialize(verifiedAt: number) {
     this.db
@@ -63,6 +70,14 @@ export class StockLocalStore {
     const verifiedAt = Math.max(this.metadata().verifiedAt, Math.min(serverTime, localTime));
     this.status(this.metadata().status, verifiedAt);
     this.observeClock(localTime);
+  }
+  blockWrites() {
+    this.db
+      .update(syncMetadata)
+      .set({ blocked: true, status: 'role-downgraded' })
+      .where(and(eq(syncMetadata.tenantId, this.tenantId), eq(syncMetadata.featureId, featureId)))
+      .run();
+    this.changed();
   }
   rows(offset = 0) {
     return this.db
@@ -210,13 +225,16 @@ export class StockLocalStore {
       )
       .run();
   }
-  evidenceFailed(operationId: string, now: number) {
+  evidenceFailed(operationId: string, now: number, permanent = false) {
     const row = this.reviewReport().find((entry) => entry.operationId === operationId);
     if (!row) return;
     const attempts = Math.min(row.evidenceAttempts + 1, 30);
     this.db
       .update(outbox)
-      .set({ evidenceAttempts: attempts, evidenceRetryAt: now + Math.min(300000, 1000 * 2 ** attempts) })
+      .set({
+        evidenceAttempts: attempts,
+        evidenceRetryAt: permanent ? Number.MAX_SAFE_INTEGER : now + Math.min(300000, 1000 * 2 ** attempts),
+      })
       .where(
         and(eq(outbox.tenantId, this.tenantId), eq(outbox.kind, operationKind), eq(outbox.operationId, operationId)),
       )

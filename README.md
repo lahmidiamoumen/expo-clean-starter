@@ -181,6 +181,8 @@ bounded to 15 seconds. Invalid sessions expose Sign in again; queued stock recor
 Opening a saved workspace first requires a matching Supabase session; the saved principal alone is
 never authority. Native session storage splits large strings into small SecureStore chunks and publishes a new
 manifest only after its chunks are written. Failed writes retain the previous readable value.
+After upgrading from hostname-scoped session storage, sign in once to open the existing encrypted
+workspace. Saved workspace data and pending operations remain under their existing database namespace.
 
 The forward remote history includes the starter's pre-tenancy sample table so an existing database
 can migrate safely, then removes that table in a later migration because it is not part of the public

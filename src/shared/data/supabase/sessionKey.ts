@@ -1,4 +1,6 @@
-/** Explicitly matches the SDK's default and namespaces offline session recovery by backend. */
+/** SecureStore keys accept alphanumeric characters, periods, hyphens and underscores. */
 export function sessionKey(url: string) {
-  return 'sb-' + (new URL(url).hostname.split('.')[0] ?? '') + '-auth-token';
+  const encodedUrl = encodeURIComponent(url);
+  const scope = Array.from(encodedUrl, (character) => character.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+  return 'sb-url-' + scope + '-auth-token';
 }

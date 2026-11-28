@@ -28,7 +28,7 @@ jobs:
         env:
           EXPO_PUBLIC_BACKEND: supabase
           EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
-          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-public-build-key
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci-public-build-key
       - name: Check native SQLCipher configuration
         run: pnpm exec expo prebuild --platform android --no-install && node scripts/check-native-config.mjs
       - if: always()

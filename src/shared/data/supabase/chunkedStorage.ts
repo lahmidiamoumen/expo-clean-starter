@@ -49,8 +49,13 @@ export function chunkedStorage(storage: Storage, id: () => string): Storage {
           await clear(key, { generation, count });
           throw error;
         }
-        await storage.removeItem(key);
-        await clear(key, previous);
+        // The new manifest is committed. Cleanup failures must not report a failed write.
+        try {
+          await storage.removeItem(key);
+          await clear(key, previous);
+        } catch {
+          // Stale chunks are unreachable after the manifest changes.
+        }
       }),
     removeItem: (key) =>
       serialized(key, async () => {

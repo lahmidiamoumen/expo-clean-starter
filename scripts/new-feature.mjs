@@ -1,5 +1,5 @@
 import { format, resolveConfig } from 'prettier';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 const name = process.argv[2];
@@ -57,6 +57,10 @@ export class ${name}LocalStore {
     tx.update(${camel}Events).set({state:'confirmed'}).where(and(eq(${camel}Events.tenantId,this.tenantId),eq(${camel}Events.operationId,operationId))).run();
     tx.delete(outbox).where(and(eq(outbox.tenantId,this.tenantId),eq(outbox.kind,operationKind),eq(outbox.operationId,operationId))).run();
   }); this.changed(); }
+  quarantine(operationId:string) { this.db.transaction(tx=>{
+    tx.update(${camel}Events).set({state:'quarantined'}).where(and(eq(${camel}Events.tenantId,this.tenantId),eq(${camel}Events.operationId,operationId))).run();
+    tx.update(outbox).set({state:'quarantined',reason:'rejected'}).where(and(eq(outbox.tenantId,this.tenantId),eq(outbox.kind,operationKind),eq(outbox.operationId,operationId))).run();
+  }); this.changed(); }
   setStatus(status:string) { this.db.update(syncMetadata).set({status}).where(and(eq(syncMetadata.tenantId,this.tenantId),eq(syncMetadata.featureId,featureId))).run(); this.changed(); }
   count() { return this.db.select({n:count()}).from(outbox).where(and(eq(outbox.tenantId,this.tenantId),eq(outbox.kind,operationKind),eq(outbox.state,'pending'))).get()?.n ?? 0; }
 }`],
@@ -67,19 +71,20 @@ export interface Remote${name}Source { push(operation: ${event}): Promise<Result
 import type { Remote${name}Source } from './Remote${name}Source';
 export class InMemory${name}Source implements Remote${name}Source {
   readonly operations:string[]=[];
-  push(operation: Parameters<Remote${name}Source['push']>[0]) { this.operations.push(operation.operationId); return Promise.resolve(success(undefined)); }
+  push(operation: Parameters<Remote${name}Source['push']>[0]) { if(!this.operations.includes(operation.operationId))this.operations.push(operation.operationId); return Promise.resolve(success(undefined)); }
 }`],
   [base + '/data/OfflineFirst' + name + 'Repository.ts', `import { failure, success } from '../../../shared/domain/Result';
 import type { Principal } from '../../tenancy';
-import type { ${name}Repository } from '../application/ports/${name}Repository';
+import type { ${name}Repository, ${name}State } from '../application/ports/${name}Repository';
 import type { ${name}LocalStore } from './local/${name}LocalStore';
 import { reportError } from '../../../shared/data/reportError';
 export class OfflineFirst${name}Repository implements ${name}Repository {
-  private locked=false; private readonly listeners=new Set<() => void>(); private readonly release:()=>void;
+  private locked=false; private readonly listeners=new Set<() => void>(); private readonly release:()=>void; private current:${name}State;
   constructor(private readonly store:${name}LocalStore,private readonly principal:Principal,private readonly makeId:()=>string,private readonly now=Date.now,private readonly requestSync:()=>void=()=>{}) {
-    const changed=()=>{for(const listener of this.listeners)listener();};store.listeners.add(changed);this.release=()=>store.listeners.delete(changed);
+    this.current=this.read();const changed=()=>{this.current=this.read();for(const listener of this.listeners)listener();};store.listeners.add(changed);this.release=()=>store.listeners.delete(changed);
   }
-  snapshot(){return{items:this.store.rows().map(row=>({operationId:row.operationId,text:row.text,pending:row.state==='pending'})),pending:this.store.count(),status:this.store.status()};}
+  private read():${name}State{return{items:this.store.rows().map(row=>({operationId:row.operationId,text:row.text,pending:row.state==='pending'})),pending:this.store.count(),status:this.store.status()};}
+  snapshot(){return this.current;}
   subscribe(listener:()=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
   append(text:string){if(this.locked)return Promise.resolve(failure('read-only' as const));try{this.store.append({tenantId:this.principal.tenantId,actorId:this.principal.userId,operationId:this.makeId(),text,recordedAt:this.now()});try{this.requestSync();}catch{reportError('${kebab}.repository','sync-request-failed');}return Promise.resolve(success(undefined));}
     catch{return Promise.resolve(failure('storage-unavailable' as const));}}
@@ -90,7 +95,7 @@ import type { Remote${name}Source } from '../remote/Remote${name}Source';
 export class ${name}SyncEngine { private stopped=false;private running:Promise<void>|null=null;
   constructor(private readonly store:${name}LocalStore,private readonly source:Remote${name}Source){}
   synchronize(){if(this.stopped)return Promise.resolve();this.running??=this.perform().finally(()=>{this.running=null;});return this.running;}
-  private async perform(){this.store.setStatus('syncing');for(const operation of this.store.pending()){const result=await this.source.push(operation);if(this.stopped)return;if(!result.ok){this.store.setStatus(result.error);return;}this.store.confirm(operation.operationId);}this.store.setStatus('online');}
+  private async perform(){this.store.setStatus('syncing');for(const operation of this.store.pending()){const result=await this.source.push(operation);if(this.stopped)return;if(!result.ok){if(result.error==='rejected'){this.store.quarantine(operation.operationId);continue;}this.store.setStatus(result.error);return;}this.store.confirm(operation.operationId);}this.store.setStatus('online');}
   stop(){this.stopped=true;return this.running??Promise.resolve();}}
 `],
   [base + '/presentation/use' + name + 'ViewModel.ts', `import { useCallback,useState,useSyncExternalStore } from 'react';
@@ -143,7 +148,11 @@ it('replays pending operations through the swappable remote source',async()=>{co
   await repository.append('entry');await engine.synchronize();expect(source.operations).toHaveLength(1);expect(repository.snapshot().pending).toBe(0);
   repository.close();await engine.stop();local.close();});`],
 ]);
-for(const path of files.keys())if(existsSync(path))throw new Error('Already exists: '+path);
-for(const [path,content]of files){mkdirSync(dirname(path),{recursive:true});writeFileSync(path,await format(content,{...await resolveConfig(path),filepath:path}),{flag:'wx'});}
+const registry = 'src/composition-root/featureRegistry.generated.ts';
+if (existsSync(registry) && readFileSync(registry,'utf8').includes(camel+'Registration')) throw new Error('Already registered: '+name);
+const formatted = new Map();
+for(const [path,content] of files) formatted.set(path,await format(content,{...await resolveConfig(path),filepath:path}));
+for(const [path,content] of formatted) if(existsSync(path) && readFileSync(path,'utf8')!==content) throw new Error('Existing file differs: '+path);
+for(const [path,content] of formatted) if(!existsSync(path)){mkdirSync(dirname(path),{recursive:true});writeFileSync(path,content,{flag:'wx'});}
 for(const args of [['--import','tsx','scripts/entities.ts'],['scripts/feature-registry.mjs']]){const result=spawnSync(process.execPath,args,{stdio:'inherit'});if(result.status!==0)throw new Error('Generation step failed: '+args.join(' '));}
 console.log(`Created ${name}. Preview uses its in-memory remote; Supabase registration stays disabled until its adapter and RLS migration are implemented.`);

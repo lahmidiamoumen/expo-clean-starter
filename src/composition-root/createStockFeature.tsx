@@ -53,8 +53,9 @@ export function createStockFeature(
         View: (props) => (
           <StockScreen
             stock={repository}
-            sync={async () => {
-              await engine.synchronize();
+            sync={() => {
+              requestSync?.();
+              return Promise.resolve();
             }}
             review={review}
             evidenceReview={principal.role === 'owner' ? evidenceReview : undefined}

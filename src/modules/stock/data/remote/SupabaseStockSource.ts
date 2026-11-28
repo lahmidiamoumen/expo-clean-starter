@@ -17,6 +17,19 @@ export class SupabaseStockSource implements RemoteStockSource, EvidenceReviewRep
     private readonly client: SupabaseClient<Database>,
     private readonly tenantId: string,
   ) {}
+  async canWrite() {
+    try {
+      const { data, error } = await this.client
+        .from('memberships')
+        .select('role')
+        .eq('tenant_id', this.tenantId)
+        .maybeSingle();
+      if (error) return failure('unavailable');
+      return success(data?.role === 'owner' || data?.role === 'pharmacist');
+    } catch {
+      return failure('unavailable');
+    }
+  }
   private async request<T>(
     call: () => PromiseLike<{ data: unknown; error: { code: string; message: string } | null }>,
     schema: z.ZodType<T>,
@@ -85,10 +98,11 @@ export class SupabaseStockSource implements RemoteStockSource, EvidenceReviewRep
     }
     return result;
   }
-  async snapshot(operationIds: readonly string[] = []) {
+  async snapshot(operationIds: readonly string[] = [], shouldStop: () => boolean = () => false) {
     const snapshot: StockSnapshot = { cursor: 0, items: [], balances: [], serverTime: 0 };
     let after: string | undefined;
     for (let page = 0; page < 250; page++) {
+      if (shouldStop()) return failure('unavailable');
       const result = await this.request(
         () =>
           this.client.rpc('stock_snapshot_page', {
@@ -109,15 +123,16 @@ export class SupabaseStockSource implements RemoteStockSource, EvidenceReviewRep
       snapshot.serverTime = value.serverTime;
       snapshot.items.push(...value.items);
       snapshot.balances.push(...value.balances);
-      if (value.nextItemId === null) return this.snapshotOperations(snapshot, operationIds);
+      if (value.nextItemId === null) return this.snapshotOperations(snapshot, operationIds, shouldStop);
       after = value.nextItemId;
     }
     return failure('invalid-response');
   }
-  private async snapshotOperations(snapshot: StockSnapshot, ids: readonly string[]) {
+  private async snapshotOperations(snapshot: StockSnapshot, ids: readonly string[], shouldStop: () => boolean) {
     if (ids.length === 0) return success(snapshot);
     const operations: NonNullable<StockSnapshot['operations']> = [];
     for (let offset = 0; offset < ids.length; offset += 200) {
+      if (shouldStop()) return failure('unavailable');
       const requested = ids.slice(offset, offset + 200);
       const result = await this.request(
         () =>
