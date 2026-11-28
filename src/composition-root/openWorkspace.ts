@@ -17,8 +17,10 @@ export async function openWorkspace(principal: Principal, verifiedAt: number, na
   const database = await openWorkspaceDatabase(schema, namespace + '_' + principal.userId + '_' + principal.tenantId, options);
   const runtimes: FeatureRuntime[] = [];
   let terminal = false;
+  let requestSync = () => {};
   try {
-    for (const factory of factories) runtimes.push(factory.open({ database: database.database, principal, verifiedAt }));
+    for (const factory of factories) runtimes.push(factory.open({ database: database.database, principal, verifiedAt,
+      requestSync: () => { requestSync(); } }));
     const terminateRevoked = async () => {
       if (terminal) return;
       terminal = true;
@@ -33,6 +35,7 @@ export async function openWorkspace(principal: Principal, verifiedAt: number, na
     };
     const synchronize = async () => { await runFeatures(); };
     const stopScheduler = scheduleSync(runFeatures);
+    requestSync = () => { stopScheduler.request(); };
     let closing: Promise<void> | null = null;
     return { principal, features: runtimes, synchronize,
       close: () => closing ??= (async () => {

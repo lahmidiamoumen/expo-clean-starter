@@ -36,7 +36,7 @@ export const snapshotPageSchema = snapshotSchema.extend({
   }
 }));
 export const evidenceReceiptSchema = z.object({ evidenceId: z.guid(), serverTime });
-export const evidenceSchema = adjustmentSchema.extend({ evidenceId: z.guid(),
+export const evidenceSchema = adjustmentSchema.extend({ evidenceId: z.guid(), itemName: z.string().nullable().optional(),
   reason: z.enum(['revoked', 'id-reused', 'invalid-operation']), submittedAt: z.string().min(1),
   outcome: z.enum(['approved', 'rejected']).nullable(), reviewerId: z.guid().nullable(), decidedAt: z.string().nullable() });
 export const evidencePageSchema = z.object({ evidence: z.array(evidenceSchema).max(200),
@@ -44,4 +44,5 @@ export const evidencePageSchema = z.object({ evidence: z.array(evidenceSchema).m
 export const evidenceDecisionSchema = z.object({ evidenceId: z.guid(), outcome: z.enum(['approved', 'rejected']), serverTime });
 export const operationStatesSchema = z.object({ operations: z.array(z.object({ operationId: z.guid(),
   state: z.enum(['confirmed', 'rejected', 'quarantined']),
-  operation: adjustmentSchema.nullish().transform(operation => operation ?? undefined) })).max(200) });
+  operation: adjustmentSchema.nullish().transform(operation => operation ?? undefined) })
+  .refine(row => row.state === 'quarantined' || row.operation !== undefined, 'Resolved operations need their canonical payload.')).max(200) });

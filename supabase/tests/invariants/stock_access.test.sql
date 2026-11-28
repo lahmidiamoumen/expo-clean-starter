@@ -23,7 +23,7 @@ select throws_ok($$select public.record_stock_movement('20000000-0000-4000-8000-
 reset role;
 select ok((select bool_and(received_at is not null) from public.stock_changes),'server assigns receipt time');
 set local role anon;
-select throws_ok($$select public.pull_stock('20000000-0000-4000-8000-000000000081',0)$$,'42501','revoked','anonymous pull denied');
-select throws_ok($$select public.stock_snapshot_page('20000000-0000-4000-8000-000000000081')$$,'42501','revoked','anonymous page denied');
+select throws_ok($$select public.pull_stock('20000000-0000-4000-8000-000000000081',0)$,'42501','permission denied for function pull_stock','anonymous pull denied');
+select throws_ok($$select public.stock_snapshot_page('20000000-0000-4000-8000-000000000081')$,'42501','permission denied for function stock_snapshot_page','anonymous page denied');
 select * from finish();
 rollback;

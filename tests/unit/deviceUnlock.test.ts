@@ -1,22 +1,21 @@
-const mockHardware: jest.MockedFunction<() => Promise<boolean>> = jest.fn();
-const mockEnrolled: jest.MockedFunction<() => Promise<boolean>> = jest.fn();
+const mockLevel: jest.MockedFunction<() => Promise<number>> = jest.fn();
 const mockAuthenticate: jest.MockedFunction<(options: unknown) => Promise<{ success: boolean }>> = jest.fn();
 jest.mock('expo-local-authentication', () => ({
-  hasHardwareAsync: () => mockHardware(), isEnrolledAsync: () => mockEnrolled(),
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_STRONG: 3 }, getEnrolledLevelAsync: () => mockLevel(),
   authenticateAsync: (options: unknown) => mockAuthenticate(options),
 }));
 import { unlockDevice } from '../../src/shared/data/deviceUnlock';
 
-beforeEach(() => { jest.clearAllMocks(); mockHardware.mockResolvedValue(true); mockEnrolled.mockResolvedValue(true); });
-it('requires an enrolled device authenticator and allows OS fallback', async () => {
+beforeEach(() => { jest.clearAllMocks(); mockLevel.mockResolvedValue(1); });
+it('accepts a device PIN or passcode without requiring biometric hardware', async () => {
   mockAuthenticate.mockResolvedValue({ success: true });
   await expect(unlockDevice()).resolves.toBe(true);
   expect(mockAuthenticate).toHaveBeenCalledWith(expect.objectContaining({ disableDeviceFallback: false }));
 });
 it('fails closed when device authentication is unavailable or denied', async () => {
-  mockHardware.mockResolvedValue(false);
+  mockLevel.mockResolvedValue(0);
   await expect(unlockDevice()).resolves.toBe(false);
   expect(mockAuthenticate).not.toHaveBeenCalled();
-  mockHardware.mockResolvedValue(true); mockEnrolled.mockResolvedValue(true); mockAuthenticate.mockResolvedValue({ success: false });
+  mockLevel.mockResolvedValue(3); mockAuthenticate.mockResolvedValue({ success: false });
   await expect(unlockDevice()).resolves.toBe(false);
 });

@@ -94,7 +94,7 @@ function retainQuarantine(tx: Transaction, tenantId: string, snapshot: StockSnap
     if (!ids.includes(movement.operationId)) return false;
     const state = states.get(movement.operationId);
     const canonical = state?.operation;
-    if (!canonical || state?.state === 'quarantined' || fields.some(field => canonical[field] !== movement[field])) return true;
+    if (!canonical || state.state === 'quarantined' || fields.some(field => canonical[field] !== movement[field])) return true;
     tx.delete(outbox).where(and(eq(outbox.tenantId, tenantId), eq(outbox.kind, stockOperationKind),
       eq(outbox.operationId, movement.operationId))).run();
     return false;

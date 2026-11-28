@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { stockFixture, tenantId, actorId, itemId } from '../support/stock';
 import { applyChanges } from '../../src/modules/stock/data/local/reconcile';
 import { StockSyncEngine } from '../../src/modules/stock/data/sync/StockSyncEngine';
-import { evidenceRetentionMs } from '../../src/modules/stock/data/stockProtocol';
 
 it('acknowledges only the stock outbox entry when another feature uses the same operation ID', async () => {
   const f = stockFixture();
@@ -21,7 +20,7 @@ it('acknowledges only the stock outbox entry when another feature uses the same 
   } finally { f.close(); }
 });
 
-it('retains unparseable revoked evidence until its original retention deadline', async () => {
+it('retains unparseable revoked evidence without automatic expiry', async () => {
   let now = Date.now();
   const f = stockFixture(undefined, () => now);
   try {
@@ -30,7 +29,7 @@ it('retains unparseable revoked evidence until its original retention deadline',
     if (!operation) throw new Error('Expected a pending movement');
     f.native.prepare('UPDATE outbox SET payload=? WHERE operation_id=?').run('{damaged', operation.operationId);
     f.store.blockActor(actorId, now);
-    const expiry = now + evidenceRetentionMs;
+    const expiry = now + 30 * 86400000;
     const engine = new StockSyncEngine(f.store, f.source, undefined, () => now);
     expect(await engine.synchronize()).toBe('pending');
     expect(f.store.reviewReport()).toEqual([expect.objectContaining({ payload: '{damaged', evidenceId: null })]);
@@ -38,10 +37,10 @@ it('retains unparseable revoked evidence until its original retention deadline',
     expect(f.repository.snapshot().readOnly).toBe(true);
     now = expiry - 1;
     expect(await engine.synchronize()).toBe('pending');
-    expect(f.store.metadata().evidenceExpiresAt).toBe(expiry);
+    expect(f.store.metadata().evidenceExpiresAt).toBeNull();
     expect(f.store.reviewReport()).toHaveLength(1);
     now = expiry;
-    expect(await engine.synchronize()).toBe('revoked');
-    expect(f.store.reviewReport()).toEqual([]);
+    expect(await engine.synchronize()).toBe('pending');
+    expect(f.store.reviewReport()).toHaveLength(1);
   } finally { f.close(); }
 });

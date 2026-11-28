@@ -6,6 +6,7 @@ export interface FeatureContext {
   readonly database: LocalDatabase;
   readonly principal: Principal;
   readonly verifiedAt: number;
+  readonly requestSync?: () => void;
 }
 export interface FeatureFactory {
   readonly id: string;

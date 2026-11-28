@@ -67,6 +67,22 @@ update public.stock_evidence_decisions d set change_sequence=coalesce((select ma
  join public.stock_rejected_evidence e on e.evidence_id=d.evidence_id
  where c.tenant_id=d.tenant_id and c.change->>'kind'='resolution' and c.change->>'operationId'=e.operation_id::text),0);
 
+create or replace function public.get_stock_evidence(p_evidence uuid) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare evidence public.stock_rejected_evidence%rowtype; decision public.stock_evidence_decisions%rowtype;
+begin
+ select * into evidence from public.stock_rejected_evidence where evidence_id=p_evidence;
+ if not found or not exists(select 1 from public.memberships where tenant_id=evidence.tenant_id and user_id=(select auth.uid()) and role='owner') then
+  raise exception 'owner review denied' using errcode='42501';
+ end if;
+ select * into decision from public.stock_evidence_decisions where evidence_id=p_evidence;
+ return jsonb_build_object('evidenceId',evidence.evidence_id,'tenantId',evidence.tenant_id,
+  'operationId',evidence.operation_id,'actorId',evidence.actor_id,'itemId',evidence.item_id,
+  'itemName',(select name from public.stock_items where tenant_id=evidence.tenant_id and item_id=evidence.item_id),
+  'delta',evidence.delta,'recordedAt',evidence.recorded_at,'reason',evidence.reason,
+  'submittedAt',evidence.submitted_at,'outcome',decision.outcome,'reviewerId',decision.reviewer_id,'decidedAt',decision.decided_at);
+end $$;
+
 create function public.list_stock_evidence(p_tenant uuid,p_after uuid default null) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare result jsonb;
@@ -122,11 +138,11 @@ begin
   raise exception 'invalid reconciliation request' using errcode='22023';
  end if;
  select jsonb_build_object('operations',coalesce(jsonb_agg(jsonb_build_object('operationId',requested.id,
-  'state',case when (o.movement->>'seq')::bigint<=p_cursor then 'confirmed'
-   when d.outcome='rejected' and d.change_sequence<=p_cursor then 'rejected' else 'quarantined' end,
-  'operation',case when (o.movement->>'seq')::bigint<=p_cursor then o.movement
-   when d.outcome='rejected' and d.change_sequence<=p_cursor then jsonb_build_object(
+  'state',case when d.outcome='rejected' and d.change_sequence<=p_cursor then 'rejected'
+   when (o.movement->>'seq')::bigint<=p_cursor then 'confirmed' else 'quarantined' end,
+  'operation',case when d.outcome='rejected' and d.change_sequence<=p_cursor then jsonb_build_object(
     'operationId',e.operation_id,'tenantId',e.tenant_id,'actorId',e.actor_id,'itemId',e.item_id,'delta',e.delta,'recordedAt',e.recorded_at)
+   when (o.movement->>'seq')::bigint<=p_cursor then o.movement
    else null end) order by requested.ordinality),'[]'::jsonb)) into result
  from unnest(p_operations) with ordinality requested(id,ordinality)
  left join public.stock_operations o on o.tenant_id=p_tenant and o.operation_id=requested.id

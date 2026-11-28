@@ -12,7 +12,7 @@ export class OfflineFirstStockRepository implements StockRepository {
   private page = 0;
   private readonly unsubscribe: () => void;
   constructor(private readonly store: StockLocalStore, private readonly principal: Principal,
-    private readonly id: () => string, private readonly now = Date.now) {
+    private readonly id: () => string, private readonly now = Date.now, private readonly requestSync: () => void = () => {}) {
     if (store.tenantId !== principal.tenantId) throw new Error('Wrong tenant binding.');
     this.current = this.read();
     const changed = () => { this.current = this.read(); for (const listener of this.listeners) listener(); };
@@ -53,6 +53,7 @@ export class OfflineFirstStockRepository implements StockRepository {
       itemId, delta, recordedAt: this.now() });
     if (!operation.success) return failure('invalid-adjustment');
     this.store.record(operation.data);
+    try { this.requestSync(); } catch { reportError('stock.repository', 'sync-request-failed'); }
     return success(undefined);
   }
   close() { this.locked = true; this.current = { ...this.current, readOnly: true }; this.unsubscribe(); this.listeners.clear(); }

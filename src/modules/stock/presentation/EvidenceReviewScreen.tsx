@@ -13,7 +13,8 @@ export function EvidenceReviewScreen({ repository, leave }: { repository: Eviden
     {vm.busy && <Text>Loading review…</Text>}
     {vm.error && <Text accessibilityRole="alert" style={styles.error}>{vm.error}</Text>}
     {vm.selected ? <>
-      <Text>Item: {vm.selected.itemId}</Text>
+      <Text>Item: {vm.selected.itemName ?? vm.selected.itemId}</Text>
+      <Text>Item reference: {vm.selected.itemId}</Text>
       <Text>Quantity change: {vm.selected.delta}</Text>
       <Text>Recorded: {new Date(vm.selected.recordedAt).toLocaleString()}</Text>
       <Text>Recorded by: {vm.selected.actorId}</Text>
@@ -31,7 +32,7 @@ export function EvidenceReviewScreen({ repository, leave }: { repository: Eviden
       <Action label="Back to review list" disabled={vm.busy} run={() => { setConfirm(null); vm.clearSelection(); }} />
     </> : <>
       {!vm.busy && !vm.error && vm.page.evidence.length === 0 && <Text>No movements need review.</Text>}
-      {vm.page.evidence.map(row => <Action key={row.evidenceId} label={'Review ' + String(row.delta) + ' · ' + row.itemId}
+      {vm.page.evidence.map(row => <Action key={row.evidenceId} label={'Review ' + String(row.delta) + ' · ' + (row.itemName ?? row.itemId)}
         disabled={vm.busy} run={() => { void vm.select(row.evidenceId); }} />)}
       {vm.page.nextEvidenceId && <Action label="More movements" disabled={vm.busy}
         run={() => { void vm.load(vm.page.nextEvidenceId ?? undefined); }} />}

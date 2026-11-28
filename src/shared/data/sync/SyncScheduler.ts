@@ -26,12 +26,12 @@ export function scheduleSync(run: () => Promise<boolean>, options: SchedulerOpti
         const idle = await run();
         attempt = idle ? 0 : Math.min(attempt + 1, 10);
         const retry = Math.min(max, base * 2 ** attempt) * (0.8 + random() * 0.4);
-        plan(idle ? steady : retry);
+        plan(idle ? steady * (0.8 + random() * 0.4) : retry);
       } catch { reportError('sync.scheduler', 'run-failed'); attempt = Math.min(attempt + 1, 10); plan(Math.min(max, base * 2 ** attempt)); }
     })().finally(() => { running = undefined; if (requested) { requested = false; trigger(); } });
   };
   const app = AppState.addEventListener('change', state => { if (state === 'active') trigger(); });
   const network = addNetworkStateListener(state => { if (state.isConnected) trigger(); });
   trigger();
-  return () => { stopped = true; if (timer) clearTimeout(timer); app.remove(); network.remove(); };
+  return Object.assign(() => { stopped = true; if (timer) clearTimeout(timer); app.remove(); network.remove(); }, { request: trigger });
 }

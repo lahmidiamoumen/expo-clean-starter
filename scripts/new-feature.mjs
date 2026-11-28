@@ -72,14 +72,15 @@ export class InMemory${name}Source implements Remote${name}Source {
 import type { Principal } from '../../tenancy';
 import type { ${name}Repository } from '../application/ports/${name}Repository';
 import type { ${name}LocalStore } from './local/${name}LocalStore';
+import { reportError } from '../../../shared/data/reportError';
 export class OfflineFirst${name}Repository implements ${name}Repository {
   private locked=false; private readonly listeners=new Set<() => void>(); private readonly release:()=>void;
-  constructor(private readonly store:${name}LocalStore,private readonly principal:Principal,private readonly makeId:()=>string,private readonly now=Date.now) {
+  constructor(private readonly store:${name}LocalStore,private readonly principal:Principal,private readonly makeId:()=>string,private readonly now=Date.now,private readonly requestSync:()=>void=()=>{}) {
     const changed=()=>{for(const listener of this.listeners)listener();};store.listeners.add(changed);this.release=()=>store.listeners.delete(changed);
   }
   snapshot(){return{items:this.store.rows().map(row=>({operationId:row.operationId,text:row.text,pending:row.state==='pending'})),pending:this.store.count(),status:this.store.status()};}
   subscribe(listener:()=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
-  append(text:string){if(this.locked)return Promise.resolve(failure('read-only' as const));try{this.store.append({tenantId:this.principal.tenantId,actorId:this.principal.userId,operationId:this.makeId(),text,recordedAt:this.now()});return Promise.resolve(success(undefined));}
+  append(text:string){if(this.locked)return Promise.resolve(failure('read-only' as const));try{this.store.append({tenantId:this.principal.tenantId,actorId:this.principal.userId,operationId:this.makeId(),text,recordedAt:this.now()});try{this.requestSync();}catch{reportError('${kebab}.repository','sync-request-failed');}return Promise.resolve(success(undefined));}
     catch{return Promise.resolve(failure('storage-unavailable' as const));}}
   close(){this.locked=true;this.release();this.listeners.clear();}
 }`],
@@ -114,8 +115,8 @@ export { append${name} } from './application/use-cases/Append${name}';`],
 import { ${name}LocalStore } from '../modules/${kebab}/data/local/${name}LocalStore';import { OfflineFirst${name}Repository } from '../modules/${kebab}/data/OfflineFirst${name}Repository';
 import { ${name}SyncEngine } from '../modules/${kebab}/data/sync/${name}SyncEngine';import { ${name}Screen } from '../modules/${kebab}/ui';
 import { ${camel}Events } from '../modules/${kebab}/data/local/${event}.schema.generated';
-export function create${name}Feature(source:Remote${name}Source):FeatureFactory{return{id:'${kebab}',title:'${name}',schema:{${camel}Events},open({database,principal,verifiedAt}){
-  const store=new ${name}LocalStore(database,principal.tenantId);store.initialize(verifiedAt);const repository=new OfflineFirst${name}Repository(store,principal,randomUUID);const engine=new ${name}SyncEngine(store,source);
+export function create${name}Feature(source:Remote${name}Source):FeatureFactory{return{id:'${kebab}',title:'${name}',schema:{${camel}Events},open({database,principal,verifiedAt,requestSync}){
+  const store=new ${name}LocalStore(database,principal.tenantId);store.initialize(verifiedAt);const repository=new OfflineFirst${name}Repository(store,principal,randomUUID,Date.now,requestSync);const engine=new ${name}SyncEngine(store,source);
   return{id:'${kebab}',title:'${name}',synchronize:async()=>{await engine.synchronize();return store.status()==='online'?'idle':'pending';},close:async()=>{repository.close();await engine.stop();},
     View:props=><${name}Screen repository={repository}{...props}/>};}};}`],
   ['src/composition-root/registrations/' + camel + '.ts', `import type { FeatureRegistration } from '../featureRegistration';import { create${name}Feature } from '../create${name}Feature';

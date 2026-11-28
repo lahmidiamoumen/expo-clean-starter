@@ -76,6 +76,7 @@ export class SupabaseStockSource implements RemoteStockSource, EvidenceReviewRep
     return failure('invalid-response');
   }
   private async snapshotOperations(snapshot: StockSnapshot, ids: readonly string[]) {
+    if (ids.length === 0) return success(snapshot);
     const operations: NonNullable<StockSnapshot['operations']> = [];
     for (let offset = 0; offset < ids.length; offset += 200) {
       const requested = ids.slice(offset, offset + 200);
@@ -84,7 +85,8 @@ export class SupabaseStockSource implements RemoteStockSource, EvidenceReviewRep
       }), operationStatesSchema);
       if (!result.ok) return result;
       if (result.value.operations.length !== requested.length ||
-        result.value.operations.some((row, i) => row.operationId !== requested[i])) return failure('invalid-response');
+        result.value.operations.some((row, i) => row.operationId !== requested[i] || (row.operation !== undefined &&
+          (row.operation.operationId !== row.operationId || row.operation.tenantId !== this.tenantId)))) return failure('invalid-response');
       operations.push(...result.value.operations);
     }
     return success({ ...snapshot, operations });

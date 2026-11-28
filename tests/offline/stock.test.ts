@@ -67,10 +67,10 @@ it('keeps only encrypted rejected evidence when revocation evidence cannot be up
     expect(f.repository.snapshot().items).toEqual([]);
     expect(f.repository.snapshot().quarantined).toBe(1);
     expect(f.repository.snapshot().readOnly).toBe(true);
-    expect(f.store.metadata().evidenceExpiresAt).not.toBeNull();
+    expect(f.store.metadata().evidenceExpiresAt).toBeNull();
   } finally { f.close(); }
 });
-it('expires an unsubmitted evidence vault after thirty days', async () => {
+it('preserves an unsubmitted evidence vault beyond thirty days until upload or explicit deletion', async () => {
   let now = 1_000_000;
   const f = stockFixture(undefined, () => now);
   try {
@@ -78,8 +78,9 @@ it('expires an unsubmitted evidence vault after thirty days', async () => {
     f.source.revoked = true; f.source.submitEvidence = () => Promise.resolve(failure('unavailable'));
     await new StockSyncEngine(f.store, f.source, undefined, () => now).synchronize();
     now += 30 * 24 * 60 * 60 * 1000;
-    expect(await new StockSyncEngine(f.store, f.source, undefined, () => now).synchronize()).toBe('revoked');
-    expect(f.store.reviewReport()).toEqual([]);
+    expect(await new StockSyncEngine(f.store, f.source, undefined, () => now).synchronize()).toBe('pending');
+    expect(f.store.reviewReport()).toHaveLength(1);
+    expect(f.store.reviewReport()[0]?.payload).toContain('"delta":-1');
   } finally { f.close(); }
 });
 it('clears a rejected movement contribution after the immutable owner decision is pulled', async () => {

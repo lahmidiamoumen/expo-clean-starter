@@ -36,7 +36,7 @@ export class InMemoryStockSource implements RemoteStockSource, EvidenceReviewRep
     this.changes.push({ kind: 'movement', seq: movement.seq, movement });
     return Promise.resolve(success(movement));
   }
-  submitEvidence(operation: StockAdjustment, reason: EvidenceReason) {
+  submitEvidence(operation: StockAdjustment, reason: EvidenceReason): ReturnType<RemoteStockSource['submitEvidence']> {
     if (!this.available) return Promise.resolve(failure('unavailable'));
     if (operation.actorId !== this.actorId) return Promise.resolve(failure('revoked'));
     if (operation.tenantId !== this.tenantId) return Promise.resolve(failure('invalid-operation'));
@@ -44,6 +44,7 @@ export class InMemoryStockSource implements RemoteStockSource, EvidenceReviewRep
     const fields = ['actorId', 'itemId', 'delta', 'recordedAt'] as const;
     if (existing && (existing.reason !== reason || fields.some(field => existing[field] !== operation[field]))) return Promise.resolve(failure('id-reused'));
     if (!existing) this.evidence.set(operation.operationId, { ...operation, evidenceId: operation.operationId, reason,
+      itemName: this.catalog.find(row => row.itemId === operation.itemId)?.name ?? null,
       submittedAt: new Date(this.now()).toISOString(), outcome: null, reviewerId: null, decidedAt: null });
     return Promise.resolve(success({ evidenceId: operation.operationId, serverTime: this.now() }));
   }
@@ -64,31 +65,31 @@ export class InMemoryStockSource implements RemoteStockSource, EvidenceReviewRep
     this.changes.push({ kind: 'resolution', seq, operationId, outcome });
     return success(undefined);
   }
-  listEvidence(after?: string) {
+  listEvidence(after?: string): ReturnType<EvidenceReviewRepository['listEvidence']> {
     if (!this.available) return Promise.resolve(failure('unavailable'));
     if (!this.ownerAccess || this.revoked) return Promise.resolve(failure('access-denied'));
     const evidence = [...this.evidence.values()].filter(row => row.outcome === null && row.evidenceId > (after ?? ''))
       .sort((a, b) => a.evidenceId.localeCompare(b.evidenceId)).slice(0, 200);
     return Promise.resolve(success({ evidence, nextEvidenceId: evidence.length === 200 ? evidence.at(-1)?.evidenceId ?? null : null, serverTime: this.now() }));
   }
-  getEvidence(evidenceId: string) {
+  getEvidence(evidenceId: string): ReturnType<EvidenceReviewRepository['getEvidence']> {
     if (!this.available) return Promise.resolve(failure('unavailable'));
     if (!this.ownerAccess || this.revoked) return Promise.resolve(failure('access-denied'));
     const row = this.evidence.get(evidenceId);
     return Promise.resolve(row ? success({ ...row }) : failure('invalid-operation'));
   }
-  decideEvidence(evidenceId: string, outcome: EvidenceOutcome) {
+  decideEvidence(evidenceId: string, outcome: EvidenceOutcome): ReturnType<EvidenceReviewRepository['decideEvidence']> {
     if (!this.available) return Promise.resolve(failure('unavailable'));
     if (!this.ownerAccess || this.revoked) return Promise.resolve(failure('access-denied'));
     return Promise.resolve(this.decide(evidenceId, outcome));
   }
-  pull(cursor: number) {
+  pull(cursor: number): ReturnType<RemoteStockSource['pull']> {
     if (!this.available) return Promise.resolve(failure('unavailable'));
     if (this.revoked) return Promise.resolve(failure('revoked'));
     const changes = this.changes.filter(c => c.seq > cursor).slice(0, 200);
     return Promise.resolve(success({ changes, cursor: changes.at(-1)?.seq ?? cursor, serverTime: this.now() }));
   }
-  snapshot(operationIds: readonly string[] = []) {
+  snapshot(operationIds: readonly string[] = []): ReturnType<RemoteStockSource['snapshot']> {
     if (!this.available) return Promise.resolve(failure('unavailable'));
     if (this.revoked) return Promise.resolve(failure('revoked'));
     const balances = new Map<string, number>();
@@ -96,7 +97,8 @@ export class InMemoryStockSource implements RemoteStockSource, EvidenceReviewRep
     const operations = operationIds.map(operationId => ({ operationId,
       state: this.evidence.get(operationId)?.outcome === 'rejected' ? 'rejected' as const
         : this.movements.has(operationId) ? 'confirmed' as const : 'quarantined' as const,
-      operation: this.movements.get(operationId) ?? this.evidence.get(operationId) }));
+      operation: this.evidence.get(operationId)?.outcome === 'rejected' ? this.evidence.get(operationId)
+        : this.movements.get(operationId) ?? this.evidence.get(operationId) }));
     const snapshot: StockSnapshot = { cursor: this.changes.length, items: this.catalog, serverTime: this.now(), operations,
       balances: [...balances].map(([itemId, quantity]) => ({ itemId, quantity })) };
     return Promise.resolve(success(snapshot));

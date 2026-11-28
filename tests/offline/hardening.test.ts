@@ -3,12 +3,14 @@ import { stockFixture, itemId, tenantId } from '../support/stock';
 import { StockSyncEngine } from '../../src/modules/stock/data/sync/StockSyncEngine';
 import { applyChanges } from '../../src/modules/stock/data/local/reconcile';
 import { recordStockAdjustment } from '../../src/modules/stock/application/use-cases/RecordStockAdjustment';
-import { evidenceRetentionMs, stockFeatureId, stockOperationKind } from '../../src/modules/stock/data/stockProtocol';
+import { stockFeatureId, stockOperationKind } from '../../src/modules/stock/data/stockProtocol';
 
 it('uses one protocol identity across local storage and sync', () => {
   expect(stockFeatureId).toBe('inventory-example');
   expect(stockOperationKind).toBe('stock.adjustment.v1');
-  expect(evidenceRetentionMs).toBe(30 * 24 * 60 * 60 * 1000);
+  const f = stockFixture();
+  try { f.store.blockActor(undefined, Date.now()); expect(f.store.metadata().evidenceExpiresAt).toBeNull(); }
+  finally { f.close(); }
 });
 it('never moves the authenticated verification clock backwards', () => {
   const f = stockFixture();

@@ -45,7 +45,7 @@ export class StockSyncEngine {
     }
     const metadata = this.store.metadata();
     if (metadata.revokedAt !== null) {
-      // Undecodable evidence must remain encrypted until its retention deadline too.
+      // Undecodable evidence also requires a server receipt or explicit disposal.
       if (this.store.reviewReport().every(row => row.evidenceId !== null)) this.store.purgeOperationalData();
       else this.store.status('revoked-evidence-pending');
       return false;
@@ -111,7 +111,7 @@ export class StockSyncEngine {
     const metadata = this.store.metadata();
     const ledgerSize = this.store.db.select({ n: count() }).from(stockMovements)
       .where(eq(stockMovements.tenantId, this.store.tenantId)).get()?.n ?? 0;
-    const needsSnapshot = (metadata.cursor === 0 || ledgerSize > 1000) && this.unresolved() === 0;
+    const needsSnapshot = (metadata.cursor === 0 || ledgerSize > 1000) && this.unresolved() === 0 && this.store.count('quarantined') === 0;
     return needsSnapshot ? this.receiveSnapshot(metadata.cursor) : this.receivePage(metadata.cursor);
   }
   private async perform(): Promise<SyncState> {
