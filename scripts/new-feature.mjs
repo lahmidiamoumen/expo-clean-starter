@@ -1,3 +1,4 @@
+import { format, resolveConfig } from 'prettier';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -143,6 +144,6 @@ it('replays pending operations through the swappable remote source',async()=>{co
   repository.close();await engine.stop();local.close();});`],
 ]);
 for(const path of files.keys())if(existsSync(path))throw new Error('Already exists: '+path);
-for(const [path,content]of files){mkdirSync(dirname(path),{recursive:true});writeFileSync(path,content+'\n',{flag:'wx'});}
+for(const [path,content]of files){mkdirSync(dirname(path),{recursive:true});writeFileSync(path,await format(content,{...await resolveConfig(path),filepath:path}),{flag:'wx'});}
 for(const args of [['--import','tsx','scripts/entities.ts'],['scripts/feature-registry.mjs']]){const result=spawnSync(process.execPath,args,{stdio:'inherit'});if(result.status!==0)throw new Error('Generation step failed: '+args.join(' '));}
 console.log(`Created ${name}. Preview uses its in-memory remote; Supabase registration stays disabled until its adapter and RLS migration are implemented.`);

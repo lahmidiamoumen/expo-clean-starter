@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+coverage/
+dist/
+android/
+ios/
+drizzle/
+supabase/migrations/
+pnpm-lock.yaml
+patches/
+**/*.generated.ts
+src/shared/data/supabase/database.ts

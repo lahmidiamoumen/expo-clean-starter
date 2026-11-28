@@ -14,7 +14,10 @@ export class SupabaseMembershipRepository implements MembershipRepository {
         const reason = readFailure(error.code, status);
         return failure(reason === 'session-expired' ? reason : 'unavailable');
       }
-      return success(data.map(row => ({ tenantId: row.tenant_id, role: row.role, name: row.tenants.name })));
-    } catch { reportError('tenancy', 'membership-read-failed'); return failure('unavailable'); }
+      return success(data.map((row) => ({ tenantId: row.tenant_id, role: row.role, name: row.tenants.name })));
+    } catch {
+      reportError('tenancy', 'membership-read-failed');
+      return failure('unavailable');
+    }
   }
 }

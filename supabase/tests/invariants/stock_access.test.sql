@@ -19,11 +19,11 @@ select throws_ok($$select public.pull_stock('20000000-0000-4000-8000-00000000008
 select throws_ok($$select public.stock_snapshot_page('20000000-0000-4000-8000-000000000081')$$,'42501','revoked','cross tenant paged snapshot denied');
 select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000081',true);
 select throws_ok($$select public.record_stock_movement('20000000-0000-4000-8000-000000000081',gen_random_uuid(),
- '30000000-0000-4000-8000-000000000081',1,1,'10000000-0000-4000-8000-000000000082')$$,'42501','revoked','owner cannot forge another actor');
+ '30000000-0000-4000-8000-000000000081',1,1,'10000000-0000-4000-8000-000000000082')$$,'42883',null,'the actor-argument RPC is not exposed');
 reset role;
 select ok((select bool_and(received_at is not null) from public.stock_changes),'server assigns receipt time');
 set local role anon;
-select throws_ok($$select public.pull_stock('20000000-0000-4000-8000-000000000081',0)$,'42501','permission denied for function pull_stock','anonymous pull denied');
-select throws_ok($$select public.stock_snapshot_page('20000000-0000-4000-8000-000000000081')$,'42501','permission denied for function stock_snapshot_page','anonymous page denied');
+select throws_ok($$select public.pull_stock('20000000-0000-4000-8000-000000000081',0)$$,'42501','permission denied for function pull_stock','anonymous pull denied');
+select throws_ok($$select public.stock_snapshot_page('20000000-0000-4000-8000-000000000081')$$,'42501','permission denied for function stock_snapshot_page','anonymous page denied');
 select * from finish();
 rollback;

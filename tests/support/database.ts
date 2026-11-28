@@ -9,8 +9,12 @@ export function openLocal(path = ':memory:') {
   const native = new DatabaseSync(path);
   const client = {
     execSync: (sql: string) => native.exec(sql),
-    runSync(sql: string, ...values: SQLInputValue[]) { return native.prepare(sql).run(...values); },
-    getFirstSync(sql: string, ...values: SQLInputValue[]) { return native.prepare(sql).get(...values); },
+    runSync(sql: string, ...values: SQLInputValue[]) {
+      return native.prepare(sql).run(...values);
+    },
+    getFirstSync(sql: string, ...values: SQLInputValue[]) {
+      return native.prepare(sql).get(...values);
+    },
     prepareSync(sql: string) {
       const statement = native.prepare(sql);
       return {
@@ -18,8 +22,12 @@ export function openLocal(path = ':memory:') {
           statement.setReturnArrays(false);
           const rows = statement.columns().length ? statement.all(...params) : [];
           const result = statement.columns().length ? { changes: 0, lastInsertRowid: 0 } : statement.run(...params);
-          return { changes: result.changes, lastInsertRowId: result.lastInsertRowid,
-            getAllSync: () => rows, getFirstSync: () => rows[0] ?? null };
+          return {
+            changes: result.changes,
+            lastInsertRowId: result.lastInsertRowid,
+            getAllSync: () => rows,
+            getFirstSync: () => rows[0] ?? null,
+          };
         },
         executeForRawResultSync(params: SQLInputValue[]) {
           statement.setReturnArrays(true);

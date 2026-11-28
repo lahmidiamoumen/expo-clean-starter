@@ -9,6 +9,9 @@ export function migrate(client: Pick<SQLiteDatabase, 'execSync' | 'getFirstSync'
       client.execSync(migration.sql);
       client.runSync('INSERT INTO _local_migrations(id) VALUES(?)', migration.id);
       client.execSync('COMMIT');
-    } catch (error) { client.execSync('ROLLBACK'); throw error; }
+    } catch (error) {
+      client.execSync('ROLLBACK');
+      throw error;
+    }
   }
 }

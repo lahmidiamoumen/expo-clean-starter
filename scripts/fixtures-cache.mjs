@@ -11,7 +11,7 @@ function include(path) {
   }
 }
 for (const path of ['scripts', 'tooling', 'entity-specs', 'drizzle']) include(path);
-for (const path of ['.dependency-cruiser.cjs', '.dependency-cruiser.edit.cjs', 'eslint.config.mjs', 'tsconfig.json', 'pnpm-lock.yaml']) hash.update(readFileSync(path));
+for (const path of ['.dependency-cruiser.cjs', '.dependency-cruiser.edit.cjs', 'eslint.config.mjs', 'tsconfig.json', 'pnpm-lock.yaml', '.prettierrc.json', '.prettierignore']) hash.update(readFileSync(path));
 hash.update(readdirSync('src/modules').sort().join('|'));
 const dir = join(tmpdir(), 'expo-starter-fixtures');
 const stamp = join(dir, hash.digest('hex'));

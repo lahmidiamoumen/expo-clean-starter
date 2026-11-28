@@ -1,128 +1,68 @@
-# v1.1.0 verification
+# Verification — 2026-11-28
 
-The starter pins Node 26, pnpm 10.34.9, Expo 58.1.0, React Native 0.88.1,
-Drizzle ORM 0.45.4 and Drizzle Kit 0.31.11.
+This repository is a reusable Expo starter. The stock feature remains a reference example;
+this maintenance pass adds no business workflow.
 
-## Production readiness review — 2026-11-28
+Checks use Node 26.13.1 and pnpm 10.34.9 on Windows.
 
-Release sign-off remains pending the local Supabase and physical-device gates below.
-The source review and fixes used Node 26.13.1 and pnpm 10.34.9 on Windows.
+## Local evidence
 
-### Architecture reviewed
+`pnpm verify:fast` completed successfully on the final source tree (exit 0).
 
-| Owner | Responsibility |
-| --- | --- |
-| `app/`, `src/presentation/` | Thin routes, account/workspace selection and protected UI lifecycle |
-| `src/composition-root/` | Concrete adapters, feature registration and workspace resource ownership |
-| `src/modules/*/domain`, `application` | Pure policies, typed results and inward-facing contracts |
-| `src/modules/stock/data/` | Local transactions, reconciliation, remote validation and synchronization |
-| `src/modules/stock/presentation/` | Stock view data and actions through the repository/use case |
-| `src/shared/` | Feature-neutral encryption, session storage, outbox infrastructure and scheduling |
-| `supabase/` | Membership authorization, canonical operation receipts and ordered change publication |
+- 111 application tests pass: 41 real SQLite offline, 45 unit/component and 25 adapter tests.
+  Domain/application, offline and per-module coverage gates pass.
+- Five static migration tests reject missing/disabled RLS, misleading comments and function
+  bodies, unsafe schema moves and dynamic migration execution. Migration lint also runs in
+  the edit and Stop hooks without Docker. It checks RLS flags, not policy correctness.
+- Typed ESLint, TypeScript, dependency boundaries, suppression checks and formatting pass.
+  Function/file size limits and coverage thresholds remain unchanged.
+- All 31 dependency-rule negatives, lint/type/suppression negatives, entity and feature
+  generators, migration immutability fixtures and Drizzle checks pass.
+- Knip exits successfully without configuration hints. The local Expo entry delegates to
+  expo-router/entry; Android and iOS Metro exports pass with synthetic public backend values.
+  These exports do not test a real backend or native encryption.
+- Earlier disposable Android prebuild checks confirmed SQLCipher configuration. Physical
+  device verification has not been performed on this host.
 
-The reference flow is route → shell → registered feature screen → ViewModel → use case →
-repository port. The composition root supplies the local SQLite repository and remote sync adapter.
-Feature boundaries, pure application contracts and atomic local writes are substantive strengths;
-the review did not find a reason to reorganize the project. The checks enforce these boundaries.
+## Maintenance changes
 
-### Findings addressed
+Prettier is pinned and checked by fast/full verification. Generated artifacts, immutable
+migration history and dependency patches are excluded from formatting. Generator templates
+emit formatted source. The Drizzle Kit update is excluded from Dependabot's quality group
+because its exact-version declaration patch needs separate review.
 
-| Finding | Change and regression evidence |
-| --- | --- |
-| Background events reset the five-minute idle timer; clock rollback also skipped reauthentication. | Preserve the first inactive timestamp and require authentication after rollback. Two component regressions cover both paths. |
-| SecureStore chunk boundaries could split supplementary Unicode characters. | Chunk whole code points within the native byte budget. A UTF-8 storage roundtrip test reproduced the original corruption and passes after the fix. |
-| Replacing a session could delete chunks still needed by a concurrent read. | Serialize reads with writes/removals per storage key. A delayed-read regression reproduced the original incomplete value. |
-| Revocation cleanup treated undecodable evidence as already backed up. | Require an upload receipt for every retained evidence row, keeping unreadable evidence encrypted until the original retention deadline. A real SQLite regression covers retention and expiry. |
-| A pulled stock movement could delete another feature's outbox entry sharing its operation ID. | Scope acknowledgement deletion to the stock operation kind. A real SQLite regression retains the unrelated entry. |
-| SQL's nullable timestamp comparison allowed a malformed movement into the shared feed. | Add `20261128000100_validate_stock_movement.sql`, preserving both public RPC signatures and rejecting incomplete input before sequence allocation. Ten new pgTAP assertions are prepared; execution awaits Docker. |
-| The direct Zod 3 dependency matched a high-severity resource-consumption advisory. | Upgrade to Zod 4.6.6. Preserve the previous PostgreSQL UUID acceptance with `z.guid()` and an adapter regression. |
-| The negative-test harness could not import ESLint configuration on Windows. | Use `pathToFileURL` for the existing config import. The original import failure was reproduced independently; assertions and thresholds are unchanged. |
+Unused Claude configuration and the duplicate workflow skill are removed. Codex protects
+accepted regressions listed in .agents/regression-tests.json; new test files remain writable.
+CODEOWNERS covers patches and formatting configuration. Forks must replace the owner handle.
+Permission enforcement must still be checked in a fresh managed Codex session.
 
-The dependency finding is tracked in [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5).
-The pinned Drizzle Kit publishes declarations expecting Zod 3 types. A version-specific pnpm patch
-changes only its two API declaration files to import `zod/v3`, the compatibility types included in
-Zod 4. Drizzle Kit's runtime and migration format are unchanged. The entity validator uses the
-supported Zod 4 APIs while retaining every existing strict validation rule.
+A forward migration removes the unused actor-argument and payload-review public RPCs.
+The workspace key uses one current storage slot, with no v1.0 migration branch. Unuploaded
+revocation evidence stays encrypted until upload is acknowledged or explicitly deleted.
 
-Existing migrations, rule files, agent configurations and established tests were preserved.
-Comparison with the original v1.1.0 archive confirmed that applied migrations and the original
-verification scripts were unchanged before the approved Windows import fix in `scripts/fixtures.mjs`.
-The approved dependency compatibility changes also update the package manifest, lockfile, pnpm patch
-registration and entity validator. No gate, assertion or threshold was weakened.
+## Outstanding gates
 
-### Evidence from this review
+The automatic Codex Stop hook currently inherits global Node 25.2.0 on this host; Jest fails
+before running tests with a localStorage initialization error. The same Stop hook passes
+under Node 26.13.1 (empty success decision, exit 0). Start Codex with Node 26 and pnpm 10.34.9
+on its PATH; the automatic launcher environment remains to be corrected.
 
-- All 89 application tests passed: 39 unit/component, 29 real SQLite offline and 21 adapter tests.
-  Domain/application coverage, offline coverage and per-module coverage gates passed.
-- Complete `pnpm verify:fast` result: pending the final generator/negative-fixture checks.
-- `pnpm install --frozen-lockfile --offline` passed with the registered declaration patch.
-- Expo's offline dependency compatibility comparison passed. Its own warning says offline
-  validation is less reliable than an online comparison.
-- Android and iOS production Metro exports passed with a synthetic public backend configuration.
-  Final exports after the dependency update are pending. These exports do not verify a real backend.
-- Android prebuild and `scripts/check-native-config.mjs` passed in a disposable copy under `.expo/`.
-  Generated Gradle configuration enables SQLCipher and includes device authentication.
-- `pnpm audit --prod --json` reports zero high/critical and four moderate findings. The remaining
-  paths are Expo fingerprint/Jest tooling: [glob cancellation](https://github.com/isaacs/node-glob/security/advisories/GHSA-3g3m-2fjr-6pw4)
-  and [minimatch amplification](https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249).
-  No blanket dependency override was used to force incompatible major versions into those tools.
-- One component test timed out during an earlier verification attempt while native generation and
-  bundling were running. The isolated run subsequently passed all 39 unit/component tests with
-  the original timeout and test rules.
 
-### Outstanding release gates
+`pnpm db:types` fails at `supabase gen types typescript --local --schema public` because
+`//./pipe/docker_engine` does not exist. Full `pnpm verify` also fails at this database-generation step and requires a fresh local Supabase
+stack. Database type comparison, pgTAP, authenticated HTTP contracts and the two-connection
+commit-order test remain unverified on this host. The declared types were updated for the
+forward migration and missing enum constants; exact generated output still needs this gate.
 
-- `supabase start` failed, including outside the sandbox: the Docker engine pipe
-  `//./pipe/docker_engine` does not exist. The fresh-stack `pnpm verify` gate cannot be signed off.
-  Database type regeneration/diff, pgTAP (including the new migration tests), authenticated HTTP
-  contracts and commit-order verification still need a Docker-enabled host.
-- Mobile Dev discovery reported missing Android SDK Platform-Tools (`adb`), so no Android native
-  build or device runtime tests were performed. iOS native compilation/device testing was not
-  performed on this Windows host.
-- Rebuild native development clients and verify SQLCipher's version and wrong-key rejection,
-  SecureStore/biometric behavior, idle-lock transitions, offline restarts and revocation recovery
-  on physical Android and iOS devices before release.
-- The forward migration prevents new invalid movements. A deployed database already containing
-  invalid historical payloads needs an explicit remediation review; timestamps cannot be inferred
-  safely or rewritten silently.
-- Adopters still own app identity, real backend configuration, telemetry integration, signing,
-  operational recovery and store acceptance as described in `docs/releasing.md`.
+The four existing Dependabot action PRs were inspected without merging. Their setup steps
+succeeded; logs show failures in base SQL test quoting and generated-type drift. The SQL
+quotes are corrected locally. Require green CI against these changes before merging them.
 
-## Original packaged-build evidence
+A rebuilt SQLCipher development client must verify cipher version, wrong-key rejection,
+PIN/passcode and biometric unlock, enrollment changes, offline restarts and revocation cleanup
+on Android and iOS before an application release. This Windows host has no usable adb or iOS
+simulator. Application identity, backend operations, signing and store acceptance belong to adopters.
 
-- `node scripts/verify.mjs --fast` completed successfully. The available host used Node 24.22.3;
-  the required Node 26 run remains enforced by `engines`, `.node-version` and CI.
-- Strict TypeScript, typed ESLint, React Hooks, suppression scanning, Knip and the complete
-  dependency graph passed.
-- All 31 architecture, lint, TypeScript and suppression negative fixtures were rejected.
-- 35 unit/component tests, 27 real SQLite offline repository/sync tests and 20 Supabase-adapter
-  tests passed (82 total).
-- Coverage passed for domain/application and every runtime module. The offline data layer remained
-  above its 90% line and 75% branch thresholds.
-- Entity generation, full-feature generation, feature registration, Drizzle journal validation,
-  bundled local migrations and migration immutability fixtures passed.
-- Codex and Claude Code protected-path, hook and workflow-skill parity passed.
-- Offline Expo dependency comparison passed. Fail-closed production Metro exports completed for
-  Android and iOS; web is excluded from release output.
-- A clean Android prebuild completed and the generated Gradle settings passed the SQLCipher check.
-
-The new tests cover explicit revocation message mapping, ordinary `42501` retry behavior,
-evidence upload and retention, reject resolution, cache/key destruction, device unlock, authenticated
-session restoration, server-time verification refresh and distinct local-integrity failures.
-
-## Required CI/device verification
-
-This host has neither Docker nor the Supabase CLI, so the new forward migration, generated database
-type diff, 51 pgTAP assertions, authenticated HTTP contract suite and two-connection commit-order
-test were not executed here. The required CI workflow runs the primary stack on PostgreSQL 17 and
-repeats the database suite on PostgreSQL 15. The first green CI run is the authoritative remote
-database verification.
-
-The host also has no Android emulator or iOS simulator. CI checks the Android SQLCipher prebuild,
-but a release still requires physical-device verification of SQLCipher, SecureStore key protection,
-biometric/device-credential unlock, the five-minute idle lock, revocation evidence upload and final
-database/key destruction on both supported platforms.
-
-Live hook trust, managed permission enforcement and CODEOWNERS branch protection must be enabled in
-the destination repository. For a solo maintainer, keep required code-owner approval disabled until
-a second maintainer can approve pull requests; keep the verification status check required.
+The pinned Drizzle Kit patch changes declarations to import Zod's v3 compatibility types;
+its runtime and migration format are unchanged. The earlier production dependency audit
+reported zero high/critical findings and four moderate findings in Expo test/build tooling.

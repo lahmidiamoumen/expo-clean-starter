@@ -1,5 +1,5 @@
 import { backend } from '../../src/composition-root/backend';
-it.each([undefined, '', 'preview', 'typo', 'supabase'])('closes a misconfigured release (%s)', mode => {
+it.each([undefined, '', 'preview', 'typo', 'supabase'])('closes a misconfigured release (%s)', (mode) => {
   expect(backend(mode, false).mode).toBe('configuration-error');
 });
 it('requires explicit development preview and validates the endpoint', () => {

@@ -26,7 +26,9 @@ it('backs off failed evidence independently while pushing and pulling normal wor
     now = row?.evidenceRetryAt ?? now;
     await new StockSyncEngine(f.store, f.source, undefined, () => now).synchronize();
     expect(upload).toHaveBeenCalledTimes(2);
-  } finally { f.close(); }
+  } finally {
+    f.close();
+  }
 });
 
 it('retains revoked evidence beyond thirty days when the server has no receipt', async () => {
@@ -43,19 +45,25 @@ it('retains revoked evidence beyond thirty days when the server has no receipt',
     expect(f.store.reviewReport()).toHaveLength(1);
     expect(f.store.metadata().evidenceExpiresAt).toBeNull();
     expect(f.repository.snapshot().readOnly).toBe(true);
-  } finally { f.close(); }
+  } finally {
+    f.close();
+  }
 });
 
 it('classifies a full disk as retryable storage failure', async () => {
   const f = stockFixture();
   try {
-    jest.spyOn(f.store, 'status').mockImplementationOnce(() => { throw new Error('SQLITE_FULL: database or disk is full'); });
+    jest.spyOn(f.store, 'status').mockImplementationOnce(() => {
+      throw new Error('SQLITE_FULL: database or disk is full');
+    });
     const engine = new StockSyncEngine(f.store, f.source);
     expect(await engine.synchronize()).toBe('pending');
     expect(f.repository.snapshot().status).toBe('storage-unavailable');
     await engine.synchronize();
     expect(f.repository.snapshot().status).toBe('online');
-  } finally { f.close(); }
+  } finally {
+    f.close();
+  }
 });
 
 it('ignores an unsupported change while atomically recording the page cursor', () => {
@@ -64,5 +72,7 @@ it('ignores an unsupported change while atomically recording the page cursor', (
     applyChanges(f.database, f.store.tenantId, [{ kind: 'unknown', seq: 2 }], 2);
     expect(f.store.metadata().cursor).toBe(2);
     expect(f.store.rows()[0]?.name).toBe('Item');
-  } finally { f.close(); }
+  } finally {
+    f.close();
+  }
 });

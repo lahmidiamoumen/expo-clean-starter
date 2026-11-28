@@ -8,5 +8,3 @@ coverage/
 *.tsbuildinfo
 supabase/.temp/
 supabase/.branches/
-.claude/settings.local.json
-CLAUDE.local.md

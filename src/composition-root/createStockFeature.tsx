@@ -12,24 +12,56 @@ import type { FeatureFactory } from './features';
 import { stockFeatureId } from '../modules/stock/data/stockProtocol';
 import type { EvidenceReviewRepository } from '../modules/stock';
 
-export function createStockFeature(source: RemoteStockSource, evidenceReview?: EvidenceReviewRepository): FeatureFactory {
-  return { id: stockFeatureId, title: 'Inventory example',
+export function createStockFeature(
+  source: RemoteStockSource,
+  evidenceReview?: EvidenceReviewRepository,
+): FeatureFactory {
+  return {
+    id: stockFeatureId,
+    title: 'Inventory example',
     schema: { stockMovements, stockItems, stockBalances },
     open({ database, principal, verifiedAt, requestSync }) {
       const store = new StockLocalStore(database, principal.tenantId);
       store.initialize(verifiedAt);
       const repository = new OfflineFirstStockRepository(store, principal, randomUUID, Date.now, requestSync);
       const engine = new StockSyncEngine(store, source);
-      const review = async () => { await Share.share({ title: 'Rejected evidence references', message: JSON.stringify({
-        tenantId: principal.tenantId, operations: store.reviewReport().map(row => ({
-          evidenceId: row.evidenceId, operationId: row.operationId, reason: row.reason,
-        })),
-      }, null, 2) }); };
-      return { id: stockFeatureId, title: 'Inventory example', synchronize: async () => {
-        return engine.synchronize();
-      },
-        close: async () => { repository.close(); await engine.stop(); },
-        View: props => <StockScreen stock={repository} sync={async () => { await engine.synchronize(); }} review={review}
-          evidenceReview={principal.role === 'owner' ? evidenceReview : undefined} {...props} /> };
-    } };
+      const review = async () => {
+        await Share.share({
+          title: 'Rejected evidence references',
+          message: JSON.stringify(
+            {
+              tenantId: principal.tenantId,
+              operations: store
+                .reviewReport()
+                .map((row) => ({ evidenceId: row.evidenceId, operationId: row.operationId, reason: row.reason })),
+            },
+            null,
+            2,
+          ),
+        });
+      };
+      return {
+        id: stockFeatureId,
+        title: 'Inventory example',
+        synchronize: async () => {
+          return engine.synchronize();
+        },
+        close: async () => {
+          repository.close();
+          await engine.stop();
+        },
+        View: (props) => (
+          <StockScreen
+            stock={repository}
+            sync={async () => {
+              await engine.synchronize();
+            }}
+            review={review}
+            evidenceReview={principal.role === 'owner' ? evidenceReview : undefined}
+            {...props}
+          />
+        ),
+      };
+    },
+  };
 }

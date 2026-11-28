@@ -12,7 +12,22 @@ export function stockFixture(path?: string, clock = Date.now) {
   const store = new StockLocalStore(local.database, tenantId);
   store.initialize(clock());
   applyChanges(local.database, tenantId, [{ kind: 'catalog', seq: 1, item: { itemId, name: 'Item', active: true } }]);
-  const repository = new OfflineFirstStockRepository(store, { userId: actorId, tenantId, role: 'owner' }, randomUUID, clock);
+  const repository = new OfflineFirstStockRepository(
+    store,
+    { userId: actorId, tenantId, role: 'owner' },
+    randomUUID,
+    clock,
+  );
   const source = new InMemoryStockSource(tenantId, actorId, [{ itemId, name: 'Item', active: true }]);
-  return { ...local, store, repository, source, itemId, close: () => { repository.close(); local.close(); } };
+  return {
+    ...local,
+    store,
+    repository,
+    source,
+    itemId,
+    close: () => {
+      repository.close();
+      local.close();
+    },
+  };
 }

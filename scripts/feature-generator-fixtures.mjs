@@ -12,7 +12,7 @@ function run(command, args, success = true) {
 }
 try {
   for (const name of ['src', 'app', 'tests', 'scripts', 'tooling', 'entity-specs', 'drizzle', 'package.json',
-    'drizzle.config.ts', 'tsconfig.json', '.dependency-cruiser.cjs', 'jest.offline.cjs']) {
+    'drizzle.config.ts', 'tsconfig.json', '.dependency-cruiser.cjs', 'jest.offline.cjs', '.prettierrc.json', '.prettierignore']) {
     cpSync(join(root, name), join(dir, name), { recursive: true });
   }
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'junction');

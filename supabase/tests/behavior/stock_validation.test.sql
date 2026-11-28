@@ -14,7 +14,7 @@ select throws_ok($$select public.record_stock_movement('20000000-0000-4000-8000-
 select throws_ok($$select public.record_stock_movement('20000000-0000-4000-8000-000000000081',
  '40000000-0000-4000-8000-000000000081','30000000-0000-4000-8000-000000000081',1,null,
  '10000000-0000-4000-8000-000000000081')$$,
- '22023','invalid movement','the installed-client RPC rejects null timestamps too');
+ '42883',null,'the obsolete actor-argument RPC has been removed');
 select throws_ok($$select public.record_stock_movement('20000000-0000-4000-8000-000000000081',
  '40000000-0000-4000-8000-000000000081','30000000-0000-4000-8000-000000000081',null,0)$$,
  '22023','invalid movement','null deltas are permanent validation failures');

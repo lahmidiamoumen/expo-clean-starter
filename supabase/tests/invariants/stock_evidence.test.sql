@@ -51,6 +51,6 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000071',true);
 select throws_ok($$select public.review_stock_movement('20000000-0000-4000-8000-000000000071',gen_random_uuid(),
  '30000000-0000-4000-8000-000000000071',1,100,'10000000-0000-4000-8000-000000000072')$$,
- '42501','permission denied for function review_stock_movement','payload-based review is no longer callable');
+ '42883',null,'payload-based review RPC has been removed');
 select * from finish();
 rollback;

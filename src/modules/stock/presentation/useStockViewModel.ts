@@ -9,9 +9,17 @@ export function useStockViewModel(repository: StockRepository) {
   const [warning, setWarning] = useState('');
   async function adjust(itemId: string, delta: number) {
     const result = await recordStockAdjustment(repository, itemId, delta);
-    if (result.ok) { setError(''); setWarning(result.value.warning ? 'Negative on-hand. Check this discrepancy.' : 'Saved on this device.'); }
-    else setError(result.error);
+    if (result.ok) {
+      setError('');
+      setWarning(result.value.warning ? 'Negative on-hand. Check this discrepancy.' : 'Saved on this device.');
+    } else setError(result.error);
   }
-  return { state, error, warning, adjust, nextPage: () => repository.setPage(state.page + 1),
-    previousPage: () => repository.setPage(state.page - 1) };
+  return {
+    state,
+    error,
+    warning,
+    adjust,
+    nextPage: () => repository.setPage(state.page + 1),
+    previousPage: () => repository.setPage(state.page - 1),
+  };
 }

@@ -9,9 +9,13 @@ import { failure } from '../../src/shared/domain/Result';
 let change: ((state: AppStateStatus) => void) | undefined;
 let now = 1_000_000;
 const access: Access = {
-  mode: 'supabase', requiresDeviceUnlock: true, unlock: () => Promise.resolve(true),
-  start: () => () => {}, open: () => Promise.resolve(failure('unavailable')),
-  resume: () => Promise.resolve(failure('unavailable')), testStorage: () => Promise.resolve(''),
+  mode: 'supabase',
+  requiresDeviceUnlock: true,
+  unlock: () => Promise.resolve(true),
+  start: () => () => {},
+  open: () => Promise.resolve(failure('unavailable')),
+  resume: () => Promise.resolve(failure('unavailable')),
+  testStorage: () => Promise.resolve(''),
 };
 beforeEach(() => {
   now = 1_000_000;
@@ -21,22 +25,34 @@ beforeEach(() => {
     return { remove: jest.fn() };
   });
 });
-afterEach(() => { jest.restoreAllMocks(); change = undefined; });
+afterEach(() => {
+  jest.restoreAllMocks();
+  change = undefined;
+});
 
 it('measures idle time from the first inactive event across subsequent background events', async () => {
   const screen = await render(createElement(AccessContext.Provider, { value: access }, createElement(HomeScreen)));
   await fireEvent.press(screen.getByRole('button', { name: 'Unlock' }));
-  await act(() => { change?.('inactive'); });
+  await act(() => {
+    change?.('inactive');
+  });
   now += 6 * 60 * 1000;
-  await act(() => { change?.('background'); change?.('active'); });
+  await act(() => {
+    change?.('background');
+    change?.('active');
+  });
   expect(screen.getByText('Protected workspace')).toBeTruthy();
 });
 
 it('requires device authentication when the clock rolls backwards while backgrounded', async () => {
   const screen = await render(createElement(AccessContext.Provider, { value: access }, createElement(HomeScreen)));
   await fireEvent.press(screen.getByRole('button', { name: 'Unlock' }));
-  await act(() => { change?.('background'); });
+  await act(() => {
+    change?.('background');
+  });
   now -= 1000;
-  await act(() => { change?.('active'); });
+  await act(() => {
+    change?.('active');
+  });
   expect(screen.getByText('Protected workspace')).toBeTruthy();
 });

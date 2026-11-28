@@ -2,7 +2,7 @@
 import { openSync, closeSync, writeFileSync, unlinkSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 const protectedFiles = ['eslint.config.mjs', '.codex/config.toml', '.codex/hooks.json',
-  '.claude/settings.json', '.agents/skills/feature-workflow/SKILL.md', 'package.json',
+  '.agents/skills/feature-workflow/SKILL.md', '.agents/regression-tests.json', 'tests/offline/stock.test.ts', 'package.json',
   'scripts/verify.mjs', 'tests/invariants/contracts/stockRepository.contract.ts', 'tests/support/database.ts',
   'tests/support/stock.ts', 'tests/fakes/InMemoryStockSource.ts'];
 for (const path of protectedFiles) {

@@ -4,6 +4,7 @@ process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const fast = process.argv.includes('--fast');
 const edit = process.argv.includes('--edit');
 command(process.execPath, ['scripts/agents.mjs']);
+command(process.execPath, ['scripts/sql-rls.mjs']);
 command(process.execPath, ['scripts/routes.mjs']);
 command(process.execPath, ['scripts/suppressions.mjs']);
 command(process.execPath, ['scripts/migrations.mjs']);
@@ -13,6 +14,8 @@ const touched = edit ? JSON.parse(process.env.EXPO_EDIT_FILES ?? '[]') : [];
 tool('eslint', [...(touched.length ? touched : ['src', 'app', 'tests', 'scripts', 'tooling', 'entity-specs', 'drizzle.config.ts', 'eslint.config.mjs']),
   '--max-warnings=0', ...(edit ? ['--cache', '--cache-location', '.expo/eslintcache'] : [])]);
 if (!edit) {
+  command(process.execPath, ['--test', 'tests/policy/migration-rls.test.mjs']);
+  tool('prettier', ['--check', 'src', 'app', 'tests', '--ignore-unknown']);
   command(process.execPath, ['--import', 'tsx', 'scripts/entities.ts', '--check']);
   command(process.execPath, ['scripts/local-migrations.mjs', '--check']);
   tool('drizzle-kit', ['check']);

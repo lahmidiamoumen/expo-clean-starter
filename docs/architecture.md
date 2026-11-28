@@ -6,7 +6,7 @@ The local encrypted database is the UI's single source of truth. A successful of
 
 Dependency injection is explicit constructor/factory injection. There is no service locator or decorator reflection. `featureRegistry.generated.ts` discovers reviewed registrations, `openWorkspace` composes their schemas and runtimes, and each generated `create*Feature` factory owns its concrete graph.
 
-Authentication restores an encrypted workspace only when the stored backend session matches the saved user. A confirmed remote revocation hides cached operational data immediately, preserves only encrypted rejected-operation evidence while upload is unavailable, and destroys the tenant database and key after evidence is acknowledged or its 30-day retention expires.
+Authentication restores an encrypted workspace only when the stored backend session matches the saved user. A confirmed remote revocation hides cached operational data immediately, preserves only encrypted rejected-operation evidence while upload is unavailable, and destroys the tenant database and key after evidence is acknowledged. Unuploaded evidence remains encrypted until upload or explicit deletion.
 
 Cross-feature domain/application imports use the target module's `index.ts`. Presentation exports live in `ui.ts`; only the shell and composition root may consume them. Shared code imports no feature.
 

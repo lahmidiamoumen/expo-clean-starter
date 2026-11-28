@@ -14,40 +14,71 @@ import { featureRegistrations } from './featureRegistry.generated';
 import { testEncryption } from '../shared/data/database/testEncryption';
 import { reportError } from '../shared/data/reportError';
 import { unlockDevice } from '../shared/data/deviceUnlock';
+import type { Principal } from '../modules/tenancy';
 
 const savedSchema = z.object({
-  userId: z.guid(), tenantId: z.guid(), name: z.string(), role: z.enum(['owner', 'pharmacist', 'staff']),
+  userId: z.guid(),
+  tenantId: z.guid(),
+  name: z.string(),
+  role: z.enum(['owner', 'pharmacist', 'staff']),
   verifiedAt: z.number().int().nonnegative(),
 });
+async function selectWorkspace(
+  client: ReturnType<typeof createBackend>,
+  principal: Principal,
+  name: string,
+  verifiedAt: number,
+  namespace: () => Promise<string>,
+) {
+  let workspace: Workspace | undefined;
+  try {
+    const scope = await namespace();
+    const features = featureRegistrations.flatMap((registration) => registration.supabase(client, principal) ?? []);
+    workspace = await openWorkspace(principal, verifiedAt, scope, features, { protectKey: true });
+    await tokenStorage.setItem('last-workspace-' + scope, JSON.stringify({ ...principal, name, verifiedAt }));
+    return success(workspace);
+  } catch {
+    reportError('workspace', 'open-failed');
+    await workspace?.close();
+    return failure('storage-unavailable' as const);
+  }
+}
 export function connect(url: string, key: string): Access {
   const client = createBackend(url, key);
   const auth: AuthRepository = new SupabaseAuthRepository(client, () => tokenStorage.getItem(sessionKey(url)));
   const memberships = new SupabaseMembershipRepository(client);
   const namespace = () => digestStringAsync(CryptoDigestAlgorithm.SHA256, url);
-  const lastKey = async () => 'last-workspace-' + await namespace();
+  const lastKey = async () => 'last-workspace-' + (await namespace());
   function login(userId: string, available: Login['memberships'], verifiedAt: number): Login {
-    return { identity: { userId }, memberships: available,
-      close: async () => { await tokenStorage.removeItem(await lastKey()); await auth.signOut(); },
+    return {
+      identity: { userId },
+      memberships: available,
+      close: async () => {
+        await tokenStorage.removeItem(await lastKey());
+        await auth.signOut();
+      },
       async select(membership) {
-        if (!available.some(m => m.tenantId === membership.tenantId && m.role === membership.role)) return failure('storage-unavailable');
+        if (!available.some((m) => m.tenantId === membership.tenantId && m.role === membership.role))
+          return failure('storage-unavailable');
         const principal = { userId, tenantId: membership.tenantId, role: membership.role };
-        let workspace: Workspace | undefined;
-        try {
-          const features = featureRegistrations.flatMap(registration => registration.supabase(client, principal) ?? []);
-          workspace = await openWorkspace(principal, verifiedAt, await namespace(), features, { protectKey: true });
-          await tokenStorage.setItem(await lastKey(), JSON.stringify({ ...principal, name: membership.name, verifiedAt }));
-          return success(workspace);
-        } catch { reportError('workspace', 'open-failed'); await workspace?.close(); return failure('storage-unavailable'); }
+        return selectWorkspace(client, principal, membership.name, verifiedAt, namespace);
       },
     };
   }
-  return { mode: 'supabase', requiresDeviceUnlock: true, unlock: unlockDevice,
-    start: () => watchRefresh(client), testStorage: testEncryption,
+  return {
+    mode: 'supabase',
+    requiresDeviceUnlock: true,
+    unlock: unlockDevice,
+    start: () => watchRefresh(client),
+    testStorage: testEncryption,
     async open(email, password) {
       const identity = await auth.signIn(email, password);
       if (!identity.ok) return identity;
       const available = await memberships.list();
-      if (!available.ok) { await auth.signOut(); return available; }
+      if (!available.ok) {
+        await auth.signOut();
+        return available;
+      }
       return success(login(identity.value.userId, available.value, Date.now()));
     },
     async resume() {
@@ -57,8 +88,13 @@ export function connect(url: string, key: string): Access {
         const saved = savedSchema.parse(JSON.parse(raw));
         const session = await auth.session();
         if (!session.ok || session.value?.userId !== saved.userId) return failure('unavailable');
-        return success(login(saved.userId, [{ tenantId: saved.tenantId, name: saved.name, role: saved.role }], saved.verifiedAt));
-      } catch { reportError('workspace', 'resume-failed'); return failure('unavailable'); }
+        return success(
+          login(saved.userId, [{ tenantId: saved.tenantId, name: saved.name, role: saved.role }], saved.verifiedAt),
+        );
+      } catch {
+        reportError('workspace', 'resume-failed');
+        return failure('unavailable');
+      }
     },
   };
 }

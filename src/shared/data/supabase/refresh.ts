@@ -9,5 +9,8 @@ export function watchRefresh(client: SupabaseClient<Database>): () => void {
   }
   change(AppState.currentState ?? 'active');
   const listener = AppState.addEventListener('change', change);
-  return () => { listener.remove(); void client.auth.stopAutoRefresh().catch(() => {}); };
+  return () => {
+    listener.remove();
+    void client.auth.stopAutoRefresh().catch(() => {});
+  };
 }

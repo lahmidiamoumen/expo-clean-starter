@@ -5,7 +5,8 @@ updates:
     schedule: { interval: weekly }
     groups:
       expo: { patterns: ["expo*", "@expo/*", "react-native*"] }
-      quality: { dependency-type: development }
+      # Drizzle Kit needs its version-specific type patch reviewed in a separate PR.
+      quality: { dependency-type: development, exclude-patterns: ["drizzle-kit"] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }

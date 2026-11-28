@@ -144,7 +144,7 @@ remains retryable. The device submits rejected evidence under its authenticated 
 immutable server evidence by ID and append one final approve/reject decision. A rejection removes the
 local pending contribution when its resolution is pulled. On confirmed revocation normal cached data
 is hidden immediately. If evidence upload succeeds, the tenant database and key are destroyed; if it
-cannot upload, only encrypted evidence is retained for at most 30 days.
+cannot upload, encrypted evidence is preserved until upload is acknowledged or explicitly deleted.
 
 Supabase workspaces require enrolled device authentication at cold start and after five minutes idle.
 The app covers sensitive UI while backgrounded. Offline editing remains limited to 24 hours after a
@@ -231,11 +231,12 @@ and contract-test starting point. Connect new behavior to a real entry point so 
 
 ## Verification commands
 
-- pnpm verify:fast runs agent parity, route checks, suppression scan, full module boundaries,
+- pnpm verify:fast runs Codex policy checks, static migration RLS lint, formatting, route checks, suppression scan, full module boundaries,
   typed lint, type checks, domain/application coverage, real SQLite repository/sync tests,
   API-adapter tests, generator checks, Drizzle checks and all negative fixtures.
 - pnpm verify adds Supabase type regeneration/diff, pgTAP, authenticated HTTP source contracts
   and a real two-connection commit-order test against a running local stack.
+- pnpm format formats handwritten source and tests. Static RLS lint requires explicit table DDL; it does not verify policy correctness. Live database checks remain required.
 - pnpm db:types regenerates public database types after local remote migrations are applied.
 - pnpm db:local handles a manually changed local schema through Drizzle and bundles new SQL.
 - pnpm export:release checks deployment configuration before native Android/iOS Metro export.
@@ -254,23 +255,22 @@ public table's RLS flag, tenant/role isolation, idempotency and audited owner re
 
 ## Agents and CI
 
-AGENTS.md and the identical workflow skill copies guide both Codex and Claude Code.
-Both harnesses call the same verifier. Edit checks defer only orphans and unresolved imports;
+AGENTS.md and .agents/skills/feature-workflow guide Codex.
+Codex hooks call the same verifier. Edit checks defer only orphans and unresolved imports;
 Stop and CI enforce the complete graph. Stop continuation has a five-attempt limit and reports
 failure after that limit. CI remains the merge gate.
 Edit hooks lint changed files when the harness supplies their paths, with cached lint as a fallback.
 Successful architecture/generator fixtures are cached locally by their inputs; CI reruns them.
 
-Policy files and established invariant tests are read-only during feature work. New tests,
-entity specs and migrations remain writable. CODEOWNERS uses @lahmidiamoumen for review.
+Policy files, invariant tests and accepted regressions in .agents/regression-tests.json are read-only during feature work. New test files,
+entity specs and migrations remain writable. A maintainer protects accepted tests during review. CODEOWNERS uses @lahmidiamoumen for review; forks must replace this handle with their own maintainer or team.
 Enable required code-owner review and the verify status check on your repository.
 Migration checks compare shipped SQL/snapshots with committed checksums and compare existing
 migrations with the PR/push base in CI. New forward migrations remain writable. GitHub Actions
 are pinned to commit SHAs. Keep the original migration history when adopting an already installed app.
 
 The expanded permission probe must be run in each actual agent sandbox. Hook trust must be
-reviewed in Codex /hooks. scripts/agents.mjs checks both policy lists, hook wiring and byte-identical
-skills. See VERIFICATION.md for observed results and checks that still require a native device
+reviewed in Codex /hooks. scripts/agents.mjs checks protected paths, accepted regressions and hook wiring. See VERIFICATION.md for observed results and checks that still require a native device
 or Docker-enabled environment.
 
 ## Project governance

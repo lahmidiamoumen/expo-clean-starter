@@ -1,6 +1,6 @@
 # Contributing
 
-Use Node 26 and the pinned pnpm version. Create a focused branch, add tests with behavior changes, and run `pnpm verify:fast` before opening a pull request. Database changes are forward-only: never edit an applied migration. Security, authorization, architectural rules, agent hooks and their invariant tests require code-owner review.
+Use Node 26 and the pinned pnpm version. Create a focused branch, add tests with behavior changes, and run `pnpm verify:fast` before opening a pull request. Run `pnpm format` before committing; `pnpm verify:fast` enforces formatting and checks exposed migration tables for RLS without Docker. Database changes are forward-only: never edit an applied migration. Security, authorization, architectural rules, agent hooks and their invariant tests require code-owner review.
 
 For a feature, prefer `pnpm new:feature PascalCaseName`, then replace its preview remote with an application-specific adapter and independently reviewed authorization policies. Keep routes thin, domain code framework-free, UI reads local state, and commits atomic with their outbox entry.
 

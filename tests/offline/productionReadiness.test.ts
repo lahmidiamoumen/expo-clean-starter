@@ -7,7 +7,8 @@ it('acknowledges only the stock outbox entry when another feature uses the same 
   const f = stockFixture();
   try {
     const operation = { operationId: randomUUID(), tenantId, actorId, itemId, delta: 3, recordedAt: Date.now() };
-    f.native.prepare('INSERT INTO outbox(tenant_id,operation_id,actor_id,payload,state,kind) VALUES(?,?,?,?,?,?)')
+    f.native
+      .prepare('INSERT INTO outbox(tenant_id,operation_id,actor_id,payload,state,kind) VALUES(?,?,?,?,?,?)')
       .run(tenantId, operation.operationId, actorId, '{}', 'pending', 'notes.update.v1');
     const receipt = await f.source.push(operation);
     if (!receipt.ok) throw new Error('Expected a movement receipt');
@@ -15,9 +16,12 @@ it('acknowledges only the stock outbox entry when another feature uses the same 
     f.store.changed();
     expect(f.repository.snapshot().items[0]?.onHand).toBe(3);
     expect(f.store.count('pending')).toBe(0);
-    expect(f.native.prepare('SELECT kind FROM outbox WHERE operation_id=?').all(operation.operationId))
-      .toEqual([{ kind: 'notes.update.v1' }]);
-  } finally { f.close(); }
+    expect(f.native.prepare('SELECT kind FROM outbox WHERE operation_id=?').all(operation.operationId)).toEqual([
+      { kind: 'notes.update.v1' },
+    ]);
+  } finally {
+    f.close();
+  }
 });
 
 it('retains unparseable revoked evidence without automatic expiry', async () => {
@@ -42,5 +46,7 @@ it('retains unparseable revoked evidence without automatic expiry', async () => 
     now = expiry;
     expect(await engine.synchronize()).toBe('pending');
     expect(f.store.reviewReport()).toHaveLength(1);
-  } finally { f.close(); }
+  } finally {
+    f.close();
+  }
 });

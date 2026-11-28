@@ -1,3 +1,4 @@
+import { format, resolveConfig } from 'prettier';
 import { existsSync, mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import { dirname } from 'node:path';
 const name = process.argv[2];
@@ -29,7 +30,7 @@ const written = [];
 try {
   for (const [path, content] of files) {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, content + '\n', { flag: 'wx' });
+    writeFileSync(path, await format(content, { ...await resolveConfig(path), filepath: path }), { flag: 'wx' });
     written.push(path);
   }
 } catch (error) { for (const path of written.reverse()) unlinkSync(path); throw error; }

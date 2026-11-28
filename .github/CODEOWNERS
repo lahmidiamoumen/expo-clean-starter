@@ -1,9 +1,8 @@
+# Forks: replace @lahmidiamoumen with your maintainer or team.
 /.github/ @lahmidiamoumen
 /.codex/ @lahmidiamoumen
-/.claude/ @lahmidiamoumen
 /.agents/ @lahmidiamoumen
 /AGENTS.md @lahmidiamoumen
-/CLAUDE.md @lahmidiamoumen
 /scripts/ @lahmidiamoumen
 /tests/contracts/ @lahmidiamoumen
 /tests/integration/ @lahmidiamoumen
@@ -28,3 +27,6 @@
 /.gitattributes @lahmidiamoumen
 /supabase/config.toml @lahmidiamoumen
 /tests/ @lahmidiamoumen
+/patches/ @lahmidiamoumen
+/.prettierrc.json @lahmidiamoumen
+/.prettierignore @lahmidiamoumen

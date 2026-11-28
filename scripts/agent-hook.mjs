@@ -1,5 +1,5 @@
-// Shared hook for Codex and Claude Code. `edit` runs after a file edit; `stop` runs when the agent tries to finish.
-// Edit failure: exit 2 with stderr, which both agents feed back to the model.
+// Codex hook. `edit` runs after a file edit; `stop` runs when the agent tries to finish.
+// Edit failure: exit 2 with stderr so Codex receives the failure.
 // Stop failure: a `block` decision keeps the agent working; five consecutive failures release it with a warning.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -33,7 +33,7 @@ if (!stopping) {
 }
 
 // `stop_hook_active` is true while the agent is already continuing because of this hook.
-// Codex also sends turn_id; Claude Code does not, so the key tolerates its absence.
+// Include the turn ID when provided to scope repeated failures.
 const key = createHash('sha256').update([root, event.session_id, event.turn_id ?? ''].join('|')).digest('hex');
 const dir = join(tmpdir(), 'expo-kit-' + key);
 mkdirSync(dir, { recursive: true, mode: 0o700 });

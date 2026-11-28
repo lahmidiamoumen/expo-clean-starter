@@ -16,7 +16,7 @@ Report the failed command accurately when a required service is unavailable.
 - Preserve typed auth errors and the sign-in recovery state.
 - Rule files, established invariant tests, agent configs and verification scripts are read-only during feature tasks.
 - Add new behavior tests in writable test paths. Never weaken tests or suppress gates.
-- Update both workflow skill copies together during an authorized policy change.
+- Keep Codex permissions, accepted regression protection and verification checks consistent during authorized policy changes.
 - The stock reference feature reads local Drizzle/SQLite. Record the movement and outbox in one transaction.
 - Swap RemoteStockSource implementations. Keep one production OfflineFirstStockRepository.
 - Preserve pending/quarantined work on close, logout and tenant switch.

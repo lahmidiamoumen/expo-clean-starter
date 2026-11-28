@@ -332,15 +332,35 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      list_stock_evidence: { Args: { p_after?: string; p_tenant: string }; Returns: Json }
-      stock_operation_states: { Args: { p_cursor: number; p_operations: string[]; p_tenant: string }; Returns: Json }
+      decide_stock_evidence: {
+        Args: {
+          p_evidence: string
+          p_outcome: Database["public"]["Enums"]["stock_evidence_outcome"]
+        }
+        Returns: Json
+      }
+      get_stock_evidence: { Args: { p_evidence: string }; Returns: Json }
+      list_stock_evidence: {
+        Args: { p_after?: string; p_tenant: string }
+        Returns: Json
+      }
       pull_stock: { Args: { p_after: number; p_tenant: string }; Returns: Json }
       record_stock_movement: {
         Args: {
-          p_delta: number; p_item: string; p_operation: string; p_recorded_at: number; p_tenant: string
-        } | {
-          p_actor: string; p_delta: number; p_item: string; p_operation: string; p_recorded_at: number; p_tenant: string
+          p_delta: number
+          p_item: string
+          p_operation: string
+          p_recorded_at: number
+          p_tenant: string
         }
+        Returns: Json
+      }
+      stock_operation_states: {
+        Args: { p_cursor: number; p_operations: string[]; p_tenant: string }
+        Returns: Json
+      }
+      stock_snapshot_page: {
+        Args: { p_after?: string; p_cursor?: number; p_tenant: string }
         Returns: Json
       }
       submit_rejected_evidence: {
@@ -352,26 +372,6 @@ export type Database = {
           p_recorded_at: number
           p_tenant: string
         }
-        Returns: Json
-      }
-      decide_stock_evidence: {
-        Args: { p_evidence: string; p_outcome: Database["public"]["Enums"]["stock_evidence_outcome"] }
-        Returns: Json
-      }
-      get_stock_evidence: { Args: { p_evidence: string }; Returns: Json }
-      review_stock_movement: {
-        Args: {
-          p_actor: string
-          p_delta: number
-          p_item: string
-          p_operation: string
-          p_recorded_at: number
-          p_tenant: string
-        }
-        Returns: Json
-      }
-      stock_snapshot_page: {
-        Args: { p_after?: string; p_cursor?: number; p_tenant: string }
         Returns: Json
       }
     }
@@ -504,7 +504,8 @@ export const Constants = {
   public: {
     Enums: {
       member_role: ["owner", "pharmacist", "staff"],
+      stock_evidence_outcome: ["approved", "rejected"],
+      stock_evidence_reason: ["revoked", "id-reused", "invalid-operation"],
     },
   },
 } as const
-

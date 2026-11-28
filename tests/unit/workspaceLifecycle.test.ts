@@ -2,15 +2,25 @@ import { connect } from '../../src/composition-root/connect';
 import { openWorkspace } from '../../src/composition-root/openWorkspace';
 import { tokenStorage } from '../../src/shared/data/supabase/tokenStorage';
 import { workspaceFixture } from '../support/workspace';
-const mockSignIn = jest.fn(), mockSession = jest.fn(), mockSignOut = jest.fn(), mockMemberships = jest.fn();
-jest.mock('../../src/modules/auth/data/SupabaseAuthRepository', () => ({ SupabaseAuthRepository: jest.fn(() => ({ signIn: mockSignIn, session: mockSession, signOut: mockSignOut })) }));
-jest.mock('../../src/modules/tenancy/data/SupabaseMembershipRepository', () => ({ SupabaseMembershipRepository: jest.fn(() => ({ list: mockMemberships })) }));
+const mockSignIn = jest.fn(),
+  mockSession = jest.fn(),
+  mockSignOut = jest.fn(),
+  mockMemberships = jest.fn();
+jest.mock('../../src/modules/auth/data/SupabaseAuthRepository', () => ({
+  SupabaseAuthRepository: jest.fn(() => ({ signIn: mockSignIn, session: mockSession, signOut: mockSignOut })),
+}));
+jest.mock('../../src/modules/tenancy/data/SupabaseMembershipRepository', () => ({
+  SupabaseMembershipRepository: jest.fn(() => ({ list: mockMemberships })),
+}));
 jest.mock('../../src/shared/data/supabase/client', () => ({ createBackend: jest.fn(() => ({})) }));
 jest.mock('../../src/shared/data/supabase/refresh', () => ({ watchRefresh: jest.fn(() => jest.fn()) }));
-jest.mock('../../src/shared/data/supabase/tokenStorage', () => ({ tokenStorage: { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() } }));
+jest.mock('../../src/shared/data/supabase/tokenStorage', () => ({
+  tokenStorage: { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() },
+}));
 jest.mock('../../src/shared/data/database/testEncryption', () => ({ testEncryption: jest.fn() }));
 jest.mock('../../src/composition-root/openWorkspace', () => ({ openWorkspace: jest.fn() }));
-const userId = '10000000-0000-4000-8000-000000000001', tenantId = '20000000-0000-4000-8000-000000000001';
+const userId = '10000000-0000-4000-8000-000000000001',
+  tenantId = '20000000-0000-4000-8000-000000000001';
 const membership = { tenantId, role: 'owner' as const, name: 'Example' };
 beforeEach(() => {
   jest.clearAllMocks();
@@ -31,15 +41,21 @@ it('requires verified memberships, refuses invented membership and closes a fail
   expect(close).toHaveBeenCalledTimes(1);
   expect((await opened.value.select(membership)).ok).toBe(true);
   await opened.value.close();
-  expect(tokenStorage.removeItem).toHaveBeenCalled(); expect(mockSignOut).toHaveBeenCalled();
+  expect(tokenStorage.removeItem).toHaveBeenCalled();
+  expect(mockSignOut).toHaveBeenCalled();
 });
 it('preserves the original verification time when resuming offline', async () => {
   jest.mocked(tokenStorage.getItem).mockResolvedValue(JSON.stringify({ ...membership, userId, verifiedAt: 123 }));
   const resumed = await connect('https://example.org', 'key').resume();
   if (!resumed.ok) throw new Error('Expected saved workspace');
   await resumed.value.select(membership);
-  expect(openWorkspace).toHaveBeenCalledWith(expect.objectContaining({ userId, tenantId }), 123, expect.any(String),
-    expect.any(Array), { protectKey: true });
+  expect(openWorkspace).toHaveBeenCalledWith(
+    expect.objectContaining({ userId, tenantId }),
+    123,
+    expect.any(String),
+    expect.any(Array),
+    { protectKey: true },
+  );
 });
 it('handles missing, corrupt, denied and failed-login states', async () => {
   const access = connect('https://example.org', 'key');
