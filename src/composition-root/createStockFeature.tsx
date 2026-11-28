@@ -23,7 +23,7 @@ export function createStockFeature(
     open({ database, principal, verifiedAt, requestSync }) {
       const store = new StockLocalStore(database, principal.tenantId);
       store.initialize(verifiedAt);
-      const repository = new OfflineFirstStockRepository(store, principal, randomUUID, Date.now, requestSync);
+      const repository = new OfflineFirstStockRepository(store, principal, randomUUID, { requestSync });
       const engine = new StockSyncEngine(store, source);
       const review = async () => {
         await Share.share({

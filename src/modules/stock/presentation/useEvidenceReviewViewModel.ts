@@ -27,13 +27,9 @@ function useReviewAction() {
         accept(result.value);
         return true;
       }
-      setError(
-        result.error === 'access-denied'
-          ? 'Only workspace owners can review these movements.'
-          : result.error === 'session-expired'
-            ? 'Sign in again to review movements.'
-            : 'Unable to complete the review. Try again.',
-      );
+      if (result.error === 'access-denied') setError('Only workspace owners can review these movements.');
+      else if (result.error === 'session-expired') setError('Sign in again to review movements.');
+      else setError('Unable to complete the review. Try again.');
     } catch {
       if (live.current) setError('Unable to complete the review. Try again.');
     } finally {

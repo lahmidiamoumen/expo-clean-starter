@@ -19,11 +19,12 @@
     "feature:registry": "node scripts/feature-registry.mjs",
     "test": "jest --runInBand",
     "db:types": "node scripts/database-types.mjs",
-    "export:release": "node scripts/release-config.mjs && expo export --platform android --platform ios",
+    "export:release": "node scripts/release-config.mjs && expo export --platform android --platform ios --max-workers 2 && node scripts/export-size.mjs",
     "db:local": "drizzle-kit generate && node scripts/local-migrations.mjs",
     "entity:generate": "node --import tsx scripts/entities.ts",
     "entity:check": "node --import tsx scripts/entities.ts --check",
     "format": "prettier --write src app tests --ignore-unknown",
+    "check:duplication": "jscpd --config .jscpd.json src app",
     "format:check": "prettier --check src app tests --ignore-unknown"
   },
   "dependencies": {
@@ -68,6 +69,7 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.15",
+    "jscpd": "5.4.3",
     "knip": "^5.88.1",
     "pg": "^8.16.3",
     "prettier": "3.10.1",

@@ -18,7 +18,7 @@ async function finishRevoked(
   tenantId: string,
 ) {
   await Promise.allSettled(runtimes.map((runtime) => Promise.resolve(runtime.close())));
-  if (runtimes.length > 1 && hasUnresolvedWork(database.database, tenantId)) database.close();
+  if (hasUnresolvedWork(database.database, tenantId)) database.close();
   else await database.destroy();
 }
 
@@ -48,10 +48,10 @@ function workspaceSchema(factories: readonly FeatureFactory[]) {
 export async function openWorkspace(
   principal: Principal,
   verifiedAt: number,
-  namespace: string,
+  storage: string | { namespace: string; protectKey: boolean },
   factories: readonly FeatureFactory[],
-  options: { protectKey?: boolean } = {},
 ): Promise<Workspace> {
+  const { namespace, ...options } = typeof storage === 'string' ? { namespace: storage } : storage;
   const database = await openWorkspaceDatabase(
     workspaceSchema(factories),
     namespace + '_' + principal.userId + '_' + principal.tenantId,

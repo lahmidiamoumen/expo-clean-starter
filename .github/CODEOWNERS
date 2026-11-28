@@ -10,6 +10,7 @@
 /.dependency-cruiser*.cjs @lahmidiamoumen
 /eslint.config.mjs @lahmidiamoumen
 /tsconfig.json @lahmidiamoumen
+/.jscpd.json @lahmidiamoumen
 /knip.json @lahmidiamoumen
 /jest*.cjs @lahmidiamoumen
 /package.json @lahmidiamoumen

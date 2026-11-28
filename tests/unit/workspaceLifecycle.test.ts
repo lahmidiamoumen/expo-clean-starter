@@ -52,9 +52,8 @@ it('preserves the original verification time when resuming offline', async () =>
   expect(openWorkspace).toHaveBeenCalledWith(
     expect.objectContaining({ userId, tenantId }),
     123,
-    expect.any(String),
+    { namespace: expect.any(String) as unknown, protectKey: true },
     expect.any(Array),
-    { protectKey: true },
   );
 });
 it('handles missing, corrupt, denied and failed-login states', async () => {

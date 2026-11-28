@@ -12,17 +12,17 @@ const config = backend(
     ? process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
     : undefined,
 );
-export const access: Access =
-  config.mode === 'preview'
-    ? preview()
-    : config.mode === 'supabase'
-      ? connect(config.url, config.key)
-      : {
-          mode: 'configuration-error',
-          requiresDeviceUnlock: false,
-          unlock: () => Promise.resolve(false),
-          start: () => () => {},
-          resume: () => Promise.resolve(failure('unavailable')),
-          testStorage: () => Promise.reject(new Error('Configuration required.')),
-          open: () => Promise.resolve(failure('unavailable')),
-        };
+function createAccess(): Access {
+  if (config.mode === 'preview') return preview();
+  if (config.mode === 'supabase') return connect(config.url, config.key);
+  return {
+    mode: 'configuration-error',
+    requiresDeviceUnlock: false,
+    unlock: () => Promise.resolve(false),
+    start: () => () => {},
+    resume: () => Promise.resolve(failure('unavailable')),
+    testStorage: () => Promise.reject(new Error('Configuration required.')),
+    open: () => Promise.resolve(failure('unavailable')),
+  };
+}
+export const access = createAccess();

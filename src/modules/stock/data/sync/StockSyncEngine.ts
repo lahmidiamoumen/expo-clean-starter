@@ -43,7 +43,8 @@ export class StockSyncEngine {
   }
   private state(): SyncState {
     const status = this.store.metadata().status;
-    return status === 'revoked' ? 'revoked' : status === 'online' ? 'idle' : 'pending';
+    if (status === 'revoked') return 'revoked';
+    return status === 'online' ? 'idle' : 'pending';
   }
   private async submitEvidence() {
     const allowed = new Set<EvidenceReason>(['revoked', 'id-reused', 'invalid-operation']);

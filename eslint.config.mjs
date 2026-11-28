@@ -19,6 +19,13 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/**/*.{ts,tsx}', 'app/**/*.{ts,tsx}'],
+    rules: {
+      'no-nested-ternary': 'error', 'max-depth': ['error', 3], 'max-params': ['error', 4],
+      'max-statements': ['error', 20], 'no-else-return': 'error', 'no-lonely-if': 'error',
+    },
+  },
+  {
     files: ['scripts/**/*.mjs', 'eslint.config.mjs'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },
     rules: { 'no-unused-vars': ['error', { argsIgnorePattern: '^_' }], 'no-unreachable': 'error', 'no-constant-condition': 'error' },

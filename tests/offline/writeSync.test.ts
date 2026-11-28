@@ -10,8 +10,7 @@ it('requests synchronization only after the movement and outbox commit', async (
     f.store,
     { tenantId, userId: actorId, role: 'owner' },
     randomUUID,
-    Date.now,
-    request,
+    { requestSync: request },
   );
   try {
     expect((await repository.record(itemId, 1)).ok).toBe(true);

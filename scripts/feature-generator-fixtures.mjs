@@ -12,7 +12,7 @@ function run(command, args, success = true) {
 }
 try {
   for (const name of ['src', 'app', 'tests', 'scripts', 'tooling', 'entity-specs', 'drizzle', 'package.json',
-    'drizzle.config.ts', 'tsconfig.json', '.dependency-cruiser.cjs', 'jest.offline.cjs', '.prettierrc.json', '.prettierignore']) {
+    'drizzle.config.ts', 'tsconfig.json', '.dependency-cruiser.cjs', 'eslint.config.mjs', '.jscpd.json', 'jest.offline.cjs', '.prettierrc.json', '.prettierignore']) {
     cpSync(join(root, name), join(dir, name), { recursive: true });
   }
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'junction');
@@ -20,6 +20,8 @@ try {
   assert.ok(existsSync(join(dir, 'src/modules/notes/data/OfflineFirstNotesRepository.ts')));
   assert.match(readFileSync(join(dir, 'src/composition-root/featureRegistry.generated.ts'), 'utf8'), /notesRegistration/);
   run(process.execPath, ['scripts/new-feature.mjs', 'Notes'], false);
+  run(process.execPath, [join(root, 'node_modules/eslint/bin/eslint.js'), 'src/modules/notes', 'src/composition-root/createNotesFeature.tsx']);
+  run(process.execPath, [join(root, 'node_modules/jscpd/run-jscpd.js'), '--config', '.jscpd.json', 'src', 'app']);
   run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--noEmit']);
   run(process.execPath, [join(root, 'node_modules/dependency-cruiser/bin/dependency-cruise.mjs'),
     '--config', '.dependency-cruiser.cjs', 'src', 'app']);

@@ -37,15 +37,14 @@ export class StockLocalStore {
       this.db
         .update(syncMetadata)
         .set({ verifiedAt, lastSeenAt: verifiedAt, clockBlocked: false, blocked: false })
-        .where(and(eq(syncMetadata.tenantId, this.tenantId), eq(syncMetadata.featureId, featureId)))
+        .where(this.metadataScope())
         .run();
   }
+  private metadataScope() {
+    return and(eq(syncMetadata.tenantId, this.tenantId), eq(syncMetadata.featureId, featureId));
+  }
   metadata() {
-    const meta = this.db
-      .select()
-      .from(syncMetadata)
-      .where(and(eq(syncMetadata.tenantId, this.tenantId), eq(syncMetadata.featureId, featureId)))
-      .get();
+    const meta = this.db.select().from(syncMetadata).where(this.metadataScope()).get();
     if (!meta) throw new Error('Workspace metadata missing.');
     return meta;
   }
@@ -53,7 +52,7 @@ export class StockLocalStore {
     this.db
       .update(syncMetadata)
       .set({ status, ...(verifiedAt === undefined ? {} : { verifiedAt, lastSeenAt: verifiedAt, clockBlocked: false }) })
-      .where(and(eq(syncMetadata.tenantId, this.tenantId), eq(syncMetadata.featureId, featureId)))
+      .where(this.metadataScope())
       .run();
     this.changed();
   }
@@ -62,7 +61,7 @@ export class StockLocalStore {
     this.db
       .update(syncMetadata)
       .set({ lastSeenAt: Math.max(now, meta.lastSeenAt), clockBlocked: meta.clockBlocked || now < meta.lastSeenAt })
-      .where(and(eq(syncMetadata.tenantId, this.tenantId), eq(syncMetadata.featureId, featureId)))
+      .where(this.metadataScope())
       .run();
     return this.metadata();
   }
@@ -72,14 +71,10 @@ export class StockLocalStore {
     this.observeClock(localTime);
   }
   blockWrites() {
-    this.db
-      .update(syncMetadata)
-      .set({ blocked: true, status: 'role-downgraded' })
-      .where(and(eq(syncMetadata.tenantId, this.tenantId), eq(syncMetadata.featureId, featureId)))
-      .run();
+    this.db.update(syncMetadata).set({ blocked: true, status: 'role-downgraded' }).where(this.metadataScope()).run();
     this.changed();
   }
-  rows(offset = 0) {
+  private catalogWithBalances() {
     return this.db
       .select({
         itemId: stockItems.itemId,
@@ -92,7 +87,10 @@ export class StockLocalStore {
       .leftJoin(
         stockBalances,
         and(eq(stockItems.tenantId, stockBalances.tenantId), eq(stockItems.itemId, stockBalances.itemId)),
-      )
+      );
+  }
+  rows(offset = 0) {
+    return this.catalogWithBalances()
       .where(and(eq(stockItems.tenantId, this.tenantId), eq(stockItems.active, true)))
       .orderBy(stockItems.name, stockItems.itemId)
       .limit(201)
@@ -100,13 +98,7 @@ export class StockLocalStore {
       .all();
   }
   item(itemId: string) {
-    return this.db
-      .select({ active: stockItems.active, confirmed: stockBalances.confirmed, pending: stockBalances.pending })
-      .from(stockItems)
-      .leftJoin(
-        stockBalances,
-        and(eq(stockItems.tenantId, stockBalances.tenantId), eq(stockItems.itemId, stockBalances.itemId)),
-      )
+    return this.catalogWithBalances()
       .where(and(eq(stockItems.tenantId, this.tenantId), eq(stockItems.itemId, itemId)))
       .get();
   }
@@ -118,7 +110,7 @@ export class StockLocalStore {
     this.db.transaction((tx) => {
       tx.update(syncMetadata)
         .set({ enqueueSequence: sql`${syncMetadata.enqueueSequence} + 1` })
-        .where(and(eq(syncMetadata.tenantId, this.tenantId), eq(syncMetadata.featureId, featureId)))
+        .where(this.metadataScope())
         .run();
       tx.insert(stockMovements)
         .values({ ...operation, state: 'pending' })
@@ -177,7 +169,7 @@ export class StockLocalStore {
       tx.delete(stockItems).where(eq(stockItems.tenantId, this.tenantId)).run();
       tx.update(syncMetadata)
         .set({ blocked: true, status: 'revoked-evidence-pending', revokedAt: now, evidenceExpiresAt: null })
-        .where(and(eq(syncMetadata.tenantId, this.tenantId), eq(syncMetadata.featureId, featureId)))
+        .where(this.metadataScope())
         .run();
     });
     this.changed();
@@ -248,10 +240,7 @@ export class StockLocalStore {
       tx.delete(stockMovements).where(eq(stockMovements.tenantId, this.tenantId)).run();
       tx.delete(stockBalances).where(eq(stockBalances.tenantId, this.tenantId)).run();
       tx.delete(stockItems).where(eq(stockItems.tenantId, this.tenantId)).run();
-      tx.update(syncMetadata)
-        .set({ status, blocked: true })
-        .where(and(eq(syncMetadata.tenantId, this.tenantId), eq(syncMetadata.featureId, featureId)))
-        .run();
+      tx.update(syncMetadata).set({ status, blocked: true }).where(this.metadataScope()).run();
     });
     this.changed();
   }

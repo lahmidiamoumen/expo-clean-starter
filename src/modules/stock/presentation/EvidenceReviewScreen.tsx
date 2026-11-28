@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { FlatList, ScrollView, Text } from 'react-native';
 import type { EvidenceReviewRepository, EvidenceOutcome } from '..';
 import { Action } from '../../../shared/ui/Action';
 import { styles } from '../../../shared/ui/styles';
@@ -24,7 +24,7 @@ export function EvidenceReviewScreen({
         </Text>
       )}
       {vm.selected ? (
-        <>
+        <ScrollView>
           <Text>Item: {vm.selected.itemName ?? vm.selected.itemId}</Text>
           <Text>Item reference: {vm.selected.itemId}</Text>
           <Text>Quantity change: {vm.selected.delta}</Text>
@@ -62,7 +62,7 @@ export function EvidenceReviewScreen({
               vm.clearSelection();
             }}
           />
-        </>
+        </ScrollView>
       ) : (
         <EvidenceList vm={vm} />
       )}
@@ -75,14 +75,17 @@ function EvidenceList({ vm }: { vm: ReturnType<typeof useEvidenceReviewViewModel
   return (
     <>
       {!vm.busy && !vm.error && vm.page.evidence.length === 0 && <Text>No movements need review.</Text>}
-      {vm.page.evidence.map((row) => (
-        <Action
-          key={row.evidenceId}
-          label={'Review ' + String(row.delta) + ' · ' + (row.itemName ?? row.itemId)}
-          disabled={vm.busy}
-          run={() => void vm.select(row.evidenceId)}
-        />
-      ))}
+      <FlatList
+        data={vm.page.evidence}
+        keyExtractor={(row) => row.evidenceId}
+        renderItem={({ item: row }) => (
+          <Action
+            label={'Review ' + String(row.delta) + ' · ' + (row.itemName ?? row.itemId)}
+            disabled={vm.busy}
+            run={() => void vm.select(row.evidenceId)}
+          />
+        )}
+      />
       {vm.page.nextEvidenceId && (
         <Action
           label="More movements"

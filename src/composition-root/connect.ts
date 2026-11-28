@@ -25,16 +25,15 @@ const savedSchema = z.object({
 });
 async function selectWorkspace(
   client: ReturnType<typeof createBackend>,
-  principal: Principal,
-  name: string,
-  verifiedAt: number,
+  selection: Principal & { name: string; verifiedAt: number },
   namespace: () => Promise<string>,
 ) {
+  const { name, verifiedAt, ...principal } = selection;
   let workspace: Workspace | undefined;
   try {
     const scope = await namespace();
     const features = featureRegistrations.flatMap((registration) => registration.supabase(client, principal) ?? []);
-    workspace = await openWorkspace(principal, verifiedAt, scope, features, { protectKey: true });
+    workspace = await openWorkspace(principal, verifiedAt, { namespace: scope, protectKey: true }, features);
     await tokenStorage.setItem('last-workspace-' + scope, JSON.stringify({ ...principal, name, verifiedAt }));
     return success(workspace);
   } catch {
@@ -61,7 +60,7 @@ export function connect(url: string, key: string): Access {
         if (!available.some((m) => m.tenantId === membership.tenantId && m.role === membership.role))
           return failure('storage-unavailable');
         const principal = { userId, tenantId: membership.tenantId, role: membership.role };
-        return selectWorkspace(client, principal, membership.name, verifiedAt, namespace);
+        return selectWorkspace(client, { ...principal, name: membership.name, verifiedAt }, namespace);
       },
     };
   }

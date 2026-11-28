@@ -132,19 +132,13 @@ export class InMemoryStockSource implements RemoteStockSource, EvidenceReviewRep
     const balances = new Map<string, number>();
     for (const movement of this.movements.values())
       balances.set(movement.itemId, (balances.get(movement.itemId) ?? 0) + movement.delta);
-    const operations = operationIds.map((operationId) => ({
-      operationId,
-      state:
-        this.evidence.get(operationId)?.outcome === 'rejected'
-          ? ('rejected' as const)
-          : this.movements.has(operationId)
-            ? ('confirmed' as const)
-            : ('quarantined' as const),
-      operation:
-        this.evidence.get(operationId)?.outcome === 'rejected'
-          ? this.evidence.get(operationId)
-          : (this.movements.get(operationId) ?? this.evidence.get(operationId)),
-    }));
+    const operations = operationIds.map((operationId) => {
+      const evidence = this.evidence.get(operationId);
+      if (evidence?.outcome === 'rejected') return { operationId, state: 'rejected' as const, operation: evidence };
+      const movement = this.movements.get(operationId);
+      if (movement) return { operationId, state: 'confirmed' as const, operation: movement };
+      return { operationId, state: 'quarantined' as const, operation: evidence };
+    });
     const snapshot: StockSnapshot = {
       cursor: this.changes.length,
       items: this.catalog,

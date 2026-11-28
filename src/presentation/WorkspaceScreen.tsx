@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { FlatList, Text } from 'react-native';
 import type { Workspace } from './workspace';
 import { Action } from '../shared/ui/Action';
 import { styles } from '../shared/ui/styles';
@@ -14,39 +14,26 @@ export function WorkspaceScreen({
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const active = workspace.features.find((feature) => feature.id === selected);
-  if (active)
-    return (
-      <active.View
-        leave={() => {
-          leave();
-        }}
-        switchWorkspace={() => {
-          switchWorkspace();
-        }}
-      />
-    );
+  if (active) return <active.View leave={leave} switchWorkspace={switchWorkspace} />;
   return (
-    <>
-      <Text style={styles.heading}>Installed features</Text>
-      <Text style={styles.description}>This shell discovers features registered by the composition root.</Text>
-      {workspace.features.length === 0 && <Text>No feature is registered yet. Run pnpm new:feature Name.</Text>}
-      {workspace.features.map((feature) => (
-        <Action
-          key={feature.id}
-          label={feature.title}
-          run={() => {
-            setSelected(feature.id);
-          }}
-        />
-      ))}
-      <Action
-        label="Sync all features"
-        run={() => {
-          void workspace.synchronize();
-        }}
-      />
-      <Action label="Change workspace" run={switchWorkspace} />
-      <Action label="Sign out" run={leave} />
-    </>
+    <FlatList
+      data={workspace.features}
+      keyExtractor={(feature) => feature.id}
+      ListHeaderComponent={<Text style={styles.heading}>Installed features</Text>}
+      ListEmptyComponent={<Text>No feature is registered yet.</Text>}
+      renderItem={({ item }) => <Action label={item.title} run={() => setSelected(item.id)} />}
+      ListFooterComponent={
+        <>
+          <Action
+            label="Sync all features"
+            run={() => {
+              void workspace.synchronize();
+            }}
+          />
+          <Action label="Change workspace" run={switchWorkspace} />
+          <Action label="Sign out" run={leave} />
+        </>
+      }
+    />
   );
 }

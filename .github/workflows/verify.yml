@@ -24,7 +24,7 @@ jobs:
       - run: node scripts/verify.mjs
         env:
           MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-      - run: node scripts/release-config.mjs && pnpm exec expo export --platform android --platform ios --output-dir dist --max-workers 2
+      - run: pnpm export:release
         env:
           EXPO_PUBLIC_BACKEND: supabase
           EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co

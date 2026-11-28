@@ -10,7 +10,7 @@ own modules. Shared database, outbox, scheduling, error-reporting and UI code im
 
 The shell and workspace runtime are feature-neutral. Generated registrations provide a title,
 schema, UI runtime and synchronization lifecycle; the composition root injects them without a
-service locator. Run `pnpm new:feature Notes` to create a complete second vertical slice.
+service locator. Choose a starting point by behavior in [Adding a feature](docs/adding-a-feature.md).
 
 In the reference slice, the production repository is OfflineFirstStockRepository. It always reads local SQLite.
 SupabaseStockSource and InMemoryStockSource implement RemoteStockSource for synchronization.
@@ -191,7 +191,7 @@ than deleting or rewriting already deployed SQL.
 
 ## Add or change an entity
 
-For a new vertical slice, run:
+For an append-only feature that queues offline writes for replay, run:
 
 ```sh
 pnpm new:feature Notes

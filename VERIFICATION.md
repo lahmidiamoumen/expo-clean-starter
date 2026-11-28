@@ -64,3 +64,17 @@ simulator. Application identity, backend operations, signing and store acceptanc
 The pinned Drizzle Kit patch changes declarations to import Zod's v3 compatibility types;
 its runtime and migration format are unchanged. The earlier production dependency audit
 reported zero high/critical findings and four moderate findings in Expo test/build tooling.
+
+## Workflow benchmark, 2026-11-29
+
+Fixed task in a disposable copy: add a server-owned ReferenceNote with a UUID and text field
+using the entity generator. The dated run added 11 handwritten spec lines and 480 generated
+lines (491 net). The Drizzle migration snapshot accounts for 434 lines.
+The runtime duplication scan reported 0.00%. Dependency Cruiser reported zero cross-layer
+violations and one orphan: the new domain type had no consumer in this data-shape-only task.
+The benchmark output stays outside the starter.
+
+For a rule comparison, use the same starting revision, task, model and verification commands
+with one workflow instruction removed. Record handwritten and generated lines separately,
+duplication, boundary errors and whether the behavior works. This run establishes a baseline;
+it does not isolate the effect of any individual rule.

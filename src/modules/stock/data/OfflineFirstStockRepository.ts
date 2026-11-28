@@ -15,8 +15,7 @@ export class OfflineFirstStockRepository implements StockRepository {
     private readonly store: StockLocalStore,
     private readonly principal: Principal,
     private readonly id: () => string,
-    private readonly now = Date.now,
-    private readonly requestSync: () => void = () => {},
+    private readonly runtime: { now?: () => number; requestSync?: () => void } = {},
   ) {
     if (store.tenantId !== principal.tenantId) throw new Error('Wrong tenant binding.');
     this.current = this.read();
@@ -28,9 +27,21 @@ export class OfflineFirstStockRepository implements StockRepository {
     this.unsubscribe = () => store.listeners.delete(changed);
   }
   private readonly listeners = new Set<() => void>();
+  private isReadOnly(metadata: ReturnType<StockLocalStore['metadata']>, now: number) {
+    return (
+      this.locked ||
+      metadata.blocked ||
+      metadata.clockBlocked ||
+      now < metadata.lastSeenAt ||
+      this.principal.role === 'staff' ||
+      offlineAccess(metadata.verifiedAt, now) === 'read-only' ||
+      metadata.status === 'integrity-error' ||
+      metadata.status.startsWith('revoked')
+    );
+  }
   private read(): StockState {
     const metadata = this.store.metadata();
-    const now = this.now();
+    const now = (this.runtime.now ?? Date.now)();
     const rows = this.store.rows(this.page * 200);
     return {
       page: this.page,
@@ -42,15 +53,7 @@ export class OfflineFirstStockRepository implements StockRepository {
       }),
       pending: this.store.count('pending'),
       quarantined: this.store.count('quarantined'),
-      readOnly:
-        this.locked ||
-        metadata.blocked ||
-        metadata.clockBlocked ||
-        now < metadata.lastSeenAt ||
-        this.principal.role === 'staff' ||
-        offlineAccess(metadata.verifiedAt, now) === 'read-only' ||
-        metadata.status === 'integrity-error' ||
-        metadata.status.startsWith('revoked'),
+      readOnly: this.isReadOnly(metadata, now),
       status: metadata.status,
     };
   }
@@ -81,8 +84,9 @@ export class OfflineFirstStockRepository implements StockRepository {
     }
   }
   private recordLocal(itemId: string, delta: number) {
-    this.store.observeClock(this.now());
-    if (this.read().readOnly) return failure('read-only');
+    const now = (this.runtime.now ?? Date.now)();
+    const metadata = this.store.observeClock(now);
+    if (this.isReadOnly(metadata, now)) return failure('read-only');
     const item = this.store.item(itemId);
     if (!item?.active) return failure('unknown-item');
     const operation = adjustmentSchema.safeParse({
@@ -91,12 +95,12 @@ export class OfflineFirstStockRepository implements StockRepository {
       actorId: this.principal.userId,
       itemId,
       delta,
-      recordedAt: this.now(),
+      recordedAt: (this.runtime.now ?? Date.now)(),
     });
     if (!operation.success) return failure('invalid-adjustment');
     this.store.record(operation.data);
     try {
-      this.requestSync();
+      this.runtime.requestSync?.();
     } catch {
       reportError('stock.repository', 'sync-request-failed');
     }

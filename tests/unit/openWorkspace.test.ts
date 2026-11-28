@@ -32,7 +32,11 @@ const principal = { userId: 'user', tenantId: 'tenant', role: 'owner' as const }
 const source = { push: jest.fn(), submitEvidence: jest.fn(), pull: jest.fn(), snapshot: jest.fn() };
 beforeEach(() => {
   jest.clearAllMocks();
-  mockDatabase.mockResolvedValue({ database: {}, close: mockClose, destroy: mockDestroy });
+  mockDatabase.mockResolvedValue({
+    database: { select: () => ({ from: () => ({ where: () => ({ get: () => ({ total: 0 }) }) }) }) },
+    close: mockClose,
+    destroy: mockDestroy,
+  });
   mockStop.mockResolvedValue(undefined);
   mockDestroy.mockResolvedValue(undefined);
   mockSynchronize.mockResolvedValue('idle');

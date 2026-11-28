@@ -11,7 +11,7 @@ function include(path) {
   }
 }
 for (const path of ['scripts', 'tooling', 'entity-specs', 'drizzle', 'src', 'app', 'tests']) include(path);
-for (const path of ['.dependency-cruiser.cjs', '.dependency-cruiser.edit.cjs', 'eslint.config.mjs', 'tsconfig.json', 'pnpm-lock.yaml', '.prettierrc.json', '.prettierignore', 'package.json', 'drizzle.config.ts', 'jest.offline.cjs']) hash.update(readFileSync(path));
+for (const path of ['.dependency-cruiser.cjs', '.dependency-cruiser.edit.cjs', 'eslint.config.mjs', '.jscpd.json', 'tsconfig.json', 'pnpm-lock.yaml', '.prettierrc.json', '.prettierignore', 'package.json', 'drizzle.config.ts', 'jest.offline.cjs']) hash.update(readFileSync(path));
 const dir = join(tmpdir(), 'expo-starter-fixtures');
 const stamp = join(dir, hash.digest('hex'));
 if (!process.env.CI && existsSync(stamp)) console.log('Unchanged negative/generator fixtures passed previously.');

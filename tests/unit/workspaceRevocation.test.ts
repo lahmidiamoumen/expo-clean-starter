@@ -59,6 +59,15 @@ it('removes a shared database when all feature operations are resolved', async (
   await workspace.close();
 });
 
+it('retains a single feature database while quarantined operations remain', async () => {
+  mockQueued = 1;
+  const workspace = await openWorkspace(principal, 100, 'backend', [feature('revoked', 'revoked')]);
+  expect(await mockRunScheduled?.()).toBe(true);
+  expect(mockCloseDatabase).toHaveBeenCalledTimes(1);
+  expect(mockDestroyDatabase).not.toHaveBeenCalled();
+  await workspace.close();
+});
+
 it('waits for revocation deletion when close races the same cleanup', async () => {
   let finish: (() => void) | undefined;
   let signalStart: (() => void) | undefined;

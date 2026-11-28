@@ -14,6 +14,7 @@ const touched = edit ? JSON.parse(process.env.EXPO_EDIT_FILES ?? '[]') : [];
 tool('eslint', [...(touched.length ? touched : ['src', 'app', 'tests', 'scripts', 'tooling', 'entity-specs', 'drizzle.config.ts', 'eslint.config.mjs']),
   '--max-warnings=0', ...(edit ? ['--cache', '--cache-location', '.expo/eslintcache'] : [])]);
 if (!edit) {
+  tool('jscpd', ['--config', '.jscpd.json', 'src', 'app']);
   command(process.execPath, ['--test', 'tests/policy/migration-rls.test.mjs']);
   tool('prettier', ['--check', 'src', 'app', 'tests', '--ignore-unknown']);
   command(process.execPath, ['--import', 'tsx', 'scripts/entities.ts', '--check']);

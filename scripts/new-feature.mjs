@@ -1,5 +1,5 @@
 import { format, resolveConfig } from 'prettier';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 const name = process.argv[2];
@@ -26,14 +26,14 @@ export interface ${name}Repository {
   snapshot(): ${name}State; subscribe(listener: () => void): () => void;
   append(text: string): Promise<Result<void, ${name}Error>>; close(): void;
 }`],
-  [base + '/application/use-cases/Append' + name + '.ts', `import { failure } from '../../../../shared/domain/Result';
-import { ${camel}Policy } from '../../domain/${name}Policy';
+  [base + '/application/use-cases/Append' + name + '.ts', `import { ${camel}Policy } from '../../domain/${name}Policy';
 import type { ${name}Repository } from '../ports/${name}Repository';
 export async function append${name}(repository: ${name}Repository, text: string) {
   const decision = ${camel}Policy(text); if (!decision.ok) return decision;
-  const result = await repository.append(decision.value); return result.ok ? result : failure(result.error);
+  return repository.append(decision.value);
 }`],
-  [base + '/data/local/' + name + 'LocalStore.ts', `import { and, count, eq, sql } from 'drizzle-orm';
+  [base + '/data/local/' + name + 'LocalStore.ts', `import { OutboxStore } from '../../../../shared/data/sync/OutboxStore';
+import { and, eq, sql } from 'drizzle-orm';
 import type { LocalDatabase } from '../../../../shared/data/database/types';
 import { outbox, syncMetadata } from '../../../../shared/data/sync/outbox.schema';
 import { ${camel}Events } from './${event}.schema.generated';
@@ -62,7 +62,7 @@ export class ${name}LocalStore {
     tx.update(outbox).set({state:'quarantined',reason:'rejected'}).where(and(eq(outbox.tenantId,this.tenantId),eq(outbox.kind,operationKind),eq(outbox.operationId,operationId))).run();
   }); this.changed(); }
   setStatus(status:string) { this.db.update(syncMetadata).set({status}).where(and(eq(syncMetadata.tenantId,this.tenantId),eq(syncMetadata.featureId,featureId))).run(); this.changed(); }
-  count() { return this.db.select({n:count()}).from(outbox).where(and(eq(outbox.tenantId,this.tenantId),eq(outbox.kind,operationKind),eq(outbox.state,'pending'))).get()?.n ?? 0; }
+  count() { return new OutboxStore(this.db, this.tenantId).count(operationKind, 'pending'); }
 }`],
   [base + '/data/remote/Remote' + name + 'Source.ts', `import type { Result } from '../../../../shared/domain/Result';
 import type { ${event} } from '../../domain/${event}.generated';
@@ -80,14 +80,29 @@ import type { ${name}LocalStore } from './local/${name}LocalStore';
 import { reportError } from '../../../shared/data/reportError';
 export class OfflineFirst${name}Repository implements ${name}Repository {
   private locked=false; private readonly listeners=new Set<() => void>(); private readonly release:()=>void; private current:${name}State;
-  constructor(private readonly store:${name}LocalStore,private readonly principal:Principal,private readonly makeId:()=>string,private readonly now=Date.now,private readonly requestSync:()=>void=()=>{}) {
+  constructor(private readonly store:${name}LocalStore,private readonly principal:Principal,private readonly makeId:()=>string,private readonly runtime:{now?:()=>number;requestSync?:()=>void}={}) {
     this.current=this.read();const changed=()=>{this.current=this.read();for(const listener of this.listeners)listener();};store.listeners.add(changed);this.release=()=>store.listeners.delete(changed);
   }
   private read():${name}State{return{items:this.store.rows().map(row=>({operationId:row.operationId,text:row.text,pending:row.state==='pending'})),pending:this.store.count(),status:this.store.status()};}
   snapshot(){return this.current;}
   subscribe(listener:()=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
-  append(text:string){if(this.locked)return Promise.resolve(failure('read-only' as const));try{this.store.append({tenantId:this.principal.tenantId,actorId:this.principal.userId,operationId:this.makeId(),text,recordedAt:this.now()});try{this.requestSync();}catch{reportError('${kebab}.repository','sync-request-failed');}return Promise.resolve(success(undefined));}
-    catch{return Promise.resolve(failure('storage-unavailable' as const));}}
+  append(text: string) {
+    if (this.locked) return Promise.resolve(failure('read-only' as const));
+    try {
+      this.store.append({
+        tenantId: this.principal.tenantId, actorId: this.principal.userId,
+        operationId: this.makeId(), text, recordedAt: (this.runtime.now ?? Date.now)(),
+      });
+    } catch {
+      return Promise.resolve(failure('storage-unavailable' as const));
+    }
+    try {
+      this.runtime.requestSync?.();
+    } catch {
+      reportError('${kebab}.repository', 'sync-request-failed');
+    }
+    return Promise.resolve(success(undefined));
+  }
   close(){this.locked=true;this.release();this.listeners.clear();}
 }`],
   [base + '/data/sync/' + name + 'SyncEngine.ts', `import type { ${name}LocalStore } from '../local/${name}LocalStore';
@@ -95,7 +110,20 @@ import type { Remote${name}Source } from '../remote/Remote${name}Source';
 export class ${name}SyncEngine { private stopped=false;private running:Promise<void>|null=null;
   constructor(private readonly store:${name}LocalStore,private readonly source:Remote${name}Source){}
   synchronize(){if(this.stopped)return Promise.resolve();this.running??=this.perform().finally(()=>{this.running=null;});return this.running;}
-  private async perform(){this.store.setStatus('syncing');for(const operation of this.store.pending()){const result=await this.source.push(operation);if(this.stopped)return;if(!result.ok){if(result.error==='rejected'){this.store.quarantine(operation.operationId);continue;}this.store.setStatus(result.error);return;}this.store.confirm(operation.operationId);}this.store.setStatus('online');}
+  private async perform() {
+    this.store.setStatus('syncing');
+    for (const operation of this.store.pending()) {
+      const result = await this.source.push(operation);
+      if (this.stopped) return;
+      if (result.ok) this.store.confirm(operation.operationId);
+      else if (result.error === 'rejected') this.store.quarantine(operation.operationId);
+      else {
+        this.store.setStatus(result.error);
+        return;
+      }
+    }
+    this.store.setStatus('online');
+  }
   stop(){this.stopped=true;return this.running??Promise.resolve();}}
 `],
   [base + '/presentation/use' + name + 'ViewModel.ts', `import { useCallback,useState,useSyncExternalStore } from 'react';
@@ -105,15 +133,15 @@ export function use${name}ViewModel(repository:${name}Repository){const subscrib
   const snapshot=useCallback(()=>repository.snapshot(),[repository]);const state=useSyncExternalStore(subscribe,snapshot);const[error,setError]=useState('');
   async function append(text:string){const result=await append${name}(repository,text);setError(result.ok?'':result.error);return result.ok;}
   return{state,error,append};}`],
-  [base + '/presentation/' + name + 'Screen.tsx', `import { useState } from 'react';import { Text,TextInput } from 'react-native';
+  [base + '/presentation/' + name + 'Screen.tsx', `import { useState } from 'react';import { FlatList,Text,TextInput } from 'react-native';
 import type { ${name}Repository } from '..';import { use${name}ViewModel } from './use${name}ViewModel';
 import { Action } from '../../../shared/ui/Action';import { styles } from '../../../shared/ui/styles';
-export function ${name}Screen({repository,leave,switchWorkspace}:{repository:${name}Repository;leave():void;switchWorkspace():void}){const vm=use${name}ViewModel(repository);const[text,setText]=useState('');return <>
+export function ${name}Screen({repository,leave,switchWorkspace}:{repository:${name}Repository;leave:()=>void;switchWorkspace:()=>void}){const vm=use${name}ViewModel(repository);const[text,setText]=useState('');return <FlatList data={vm.state.items} keyExtractor={item=>item.operationId} keyboardShouldPersistTaps="handled" ListHeaderComponent={<>
   <Text style={styles.heading}>${name}</Text><Text style={styles.description}>{vm.state.status} · {vm.state.pending} pending</Text>
   <TextInput accessibilityLabel="Entry" style={styles.input} value={text} onChangeText={setText}/>{vm.error&&<Text style={styles.error}>{vm.error}</Text>}
   <Action label="Add entry" run={()=>{void vm.append(text).then(ok=>{if(ok)setText('');});}}/>
-  {vm.state.items.map(item=><Text key={item.operationId} style={styles.row}>{item.text}{item.pending?' · pending':''}</Text>)}
-  <Action label="Change workspace" run={switchWorkspace}/><Action label="Sign out" run={leave}/></>;}`],
+  </>} renderItem={({item})=><Text style={styles.row}>{item.text}{item.pending?' · pending':''}</Text>} ListFooterComponent={<>
+  <Action label="Change workspace" run={switchWorkspace}/><Action label="Sign out" run={leave}/></>} />;}`],
   [base + '/index.ts', `export type { ${name}Repository,${name}State,${name}Item } from './application/ports/${name}Repository';
 export { append${name} } from './application/use-cases/Append${name}';`],
   [base + '/ui.ts', `export { ${name}Screen } from './presentation/${name}Screen';`],
@@ -122,7 +150,7 @@ import { ${name}LocalStore } from '../modules/${kebab}/data/local/${name}LocalSt
 import { ${name}SyncEngine } from '../modules/${kebab}/data/sync/${name}SyncEngine';import { ${name}Screen } from '../modules/${kebab}/ui';
 import { ${camel}Events } from '../modules/${kebab}/data/local/${event}.schema.generated';
 export function create${name}Feature(source:Remote${name}Source):FeatureFactory{return{id:'${kebab}',title:'${name}',schema:{${camel}Events},open({database,principal,verifiedAt,requestSync}){
-  const store=new ${name}LocalStore(database,principal.tenantId);store.initialize(verifiedAt);const repository=new OfflineFirst${name}Repository(store,principal,randomUUID,Date.now,requestSync);const engine=new ${name}SyncEngine(store,source);
+  const store=new ${name}LocalStore(database,principal.tenantId);store.initialize(verifiedAt);const repository=new OfflineFirst${name}Repository(store,principal,randomUUID,{requestSync});const engine=new ${name}SyncEngine(store,source);
   return{id:'${kebab}',title:'${name}',synchronize:async()=>{await engine.synchronize();return store.status()==='online'?'idle':'pending';},close:async()=>{repository.close();await engine.stop();},
     View:props=><${name}Screen repository={repository}{...props}/>};}};}`],
   ['src/composition-root/registrations/' + camel + '.ts', `import type { FeatureRegistration } from '../featureRegistration';import { create${name}Feature } from '../create${name}Feature';
@@ -153,6 +181,24 @@ if (existsSync(registry) && readFileSync(registry,'utf8').includes(camel+'Regist
 const formatted = new Map();
 for(const [path,content] of files) formatted.set(path,await format(content,{...await resolveConfig(path),filepath:path}));
 for(const [path,content] of formatted) if(existsSync(path) && readFileSync(path,'utf8')!==content) throw new Error('Existing file differs: '+path);
-for(const [path,content] of formatted) if(!existsSync(path)){mkdirSync(dirname(path),{recursive:true});writeFileSync(path,content,{flag:'wx'});}
-for(const args of [['--import','tsx','scripts/entities.ts'],['scripts/feature-registry.mjs']]){const result=spawnSync(process.execPath,args,{stdio:'inherit'});if(result.status!==0)throw new Error('Generation step failed: '+args.join(' '));}
+const existing = new Map([...formatted.keys()].filter(existsSync).map(path => [path, readFileSync(path)]));
+const generatedPaths = [registry, 'src/composition-root/entitySchema.generated.ts', 'entity-specs/schema.snapshot.json',
+  'drizzle/migrations.generated.ts', 'src/shared/data/database/migrations.generated.ts'];
+const migrationDirectory = 'drizzle';
+const existingMigrationFiles = new Set((await import('node:fs')).readdirSync(migrationDirectory)
+  .filter(file => /^\d+_.*\.sql$/.test(file)));
+for (const path of generatedPaths) if (existsSync(path)) existing.set(path, readFileSync(path));
+try {
+  for(const [path,content] of formatted) if(!existsSync(path)){mkdirSync(dirname(path),{recursive:true});writeFileSync(path,content,{flag:'wx'});}
+  for(const args of [['--import','tsx','scripts/entities.ts'],['scripts/feature-registry.mjs']]){const result=spawnSync(process.execPath,args,{stdio:'inherit'});if(result.status!==0)throw new Error('Generation step failed: '+args.join(' '));}
+} catch (error) {
+  for (const path of formatted.keys()) if (!existing.has(path) && existsSync(path)) rmSync(path);
+  for (const path of generatedPaths) {
+    if (existing.has(path)) writeFileSync(path, existing.get(path));
+    else if (existsSync(path)) rmSync(path);
+  }
+  for (const file of (await import('node:fs')).readdirSync(migrationDirectory))
+    if (/^\d+_.*\.sql$/.test(file) && !existingMigrationFiles.has(file)) rmSync(migrationDirectory + '/' + file);
+  throw error;
+}
 console.log(`Created ${name}. Preview uses its in-memory remote; Supabase registration stays disabled until its adapter and RLS migration are implemented.`);

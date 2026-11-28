@@ -9,7 +9,7 @@ const required = path => existsSync(join(root, path)) || (fail('missing-file', p
 const protectedRoots = ['scripts', 'tooling', 'tests/invariants', 'tests/support', 'tests/fakes', 'tests/policy',
   'supabase/tests/invariants', 'supabase/config.toml', '.github', '.codex', '.agents', 'AGENTS.md',
   'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'app.json', 'eas.json', '.node-version', '.nvmrc', '.gitattributes',
-  '.prettierrc.json', '.prettierignore'];
+  '.jscpd.json', '.prettierrc.json', '.prettierignore'];
 const mandatory = ['AGENTS.md', '.codex/config.toml', '.codex/hooks.json', '.agents/regression-tests.json',
   '.agents/skills/feature-workflow/SKILL.md', '.github/CODEOWNERS'];
 if (mandatory.map(required).every(Boolean)) {
