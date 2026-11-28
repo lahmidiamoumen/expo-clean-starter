@@ -1,0 +1,28 @@
+diff --git a/api.d.ts b/api.d.ts
+--- a/api.d.ts
++++ b/api.d.ts
+@@ -3,8 +3,8 @@
+ import { MySql2Database } from 'drizzle-orm/mysql2';
+ import { PgDatabase } from 'drizzle-orm/pg-core';
+ import { SingleStoreDriverDatabase } from 'drizzle-orm/singlestore';
+-import * as zod from 'zod';
+-import { TypeOf } from 'zod';
++import * as zod from 'zod/v3';
++import { TypeOf } from 'zod/v3';
+ import { ConnectionOptions } from 'tls';
+ 
+ declare const prefixes: readonly ["index", "timestamp", "supabase", "unix", "none"];
+diff --git a/api.d.mts b/api.d.mts
+--- a/api.d.mts
++++ b/api.d.mts
+@@ -3,8 +3,8 @@
+ import { MySql2Database } from 'drizzle-orm/mysql2';
+ import { PgDatabase } from 'drizzle-orm/pg-core';
+ import { SingleStoreDriverDatabase } from 'drizzle-orm/singlestore';
+-import * as zod from 'zod';
+-import { TypeOf } from 'zod';
++import * as zod from 'zod/v3';
++import { TypeOf } from 'zod/v3';
+ import { ConnectionOptions } from 'tls';
+ 
+ declare const prefixes: readonly ["index", "timestamp", "supabase", "unix", "none"];

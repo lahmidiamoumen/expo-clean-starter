@@ -1,0 +1,6 @@
+onlyBuiltDependencies:
+  - esbuild
+
+# Drizzle Kit publishes Zod 3 types; use the compatibility types shipped with Zod 4.
+patchedDependencies:
+  drizzle-kit@0.31.11: patches/drizzle-kit@0.31.11.patch

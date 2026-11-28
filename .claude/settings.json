@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Edit(/.dependency-cruiser.cjs)", "Write(/.dependency-cruiser.cjs)",
+      "Edit(/.dependency-cruiser.edit.cjs)", "Write(/.dependency-cruiser.edit.cjs)",
+      "Edit(/eslint.config.mjs)", "Write(/eslint.config.mjs)",
+      "Edit(/tsconfig.json)", "Write(/tsconfig.json)",
+      "Edit(/knip.json)", "Write(/knip.json)",
+      "Edit(/jest.config.cjs)", "Write(/jest.config.cjs)",
+      "Edit(/jest.adapters.cjs)", "Write(/jest.adapters.cjs)",
+      "Edit(/jest.integration.cjs)", "Write(/jest.integration.cjs)",
+      "Edit(/jest.offline.cjs)", "Write(/jest.offline.cjs)",
+      "Edit(/scripts/**)", "Write(/scripts/**)",
+      "Edit(/tooling/**)", "Write(/tooling/**)",
+      "Edit(/tests/invariants/**)", "Write(/tests/invariants/**)",
+      "Edit(/tests/support/**)", "Write(/tests/support/**)",
+      "Edit(/tests/fakes/**)", "Write(/tests/fakes/**)",
+      "Edit(/supabase/tests/invariants/**)", "Write(/supabase/tests/invariants/**)",
+      "Edit(/supabase/config.toml)", "Write(/supabase/config.toml)",
+      "Edit(/AGENTS.md)", "Write(/AGENTS.md)",
+      "Edit(/CLAUDE.md)", "Write(/CLAUDE.md)",
+      "Edit(/.github/**)", "Write(/.github/**)",
+      "Edit(/.codex/**)", "Write(/.codex/**)",
+      "Edit(/.claude/**)", "Write(/.claude/**)",
+      "Edit(/.agents/**)", "Write(/.agents/**)",
+      "Edit(/package.json)", "Write(/package.json)",
+      "Edit(/pnpm-lock.yaml)", "Write(/pnpm-lock.yaml)",
+      "Edit(/pnpm-workspace.yaml)", "Write(/pnpm-workspace.yaml)",
+      "Edit(/.npmrc)", "Write(/.npmrc)",
+      "Edit(/drizzle.config.ts)", "Write(/drizzle.config.ts)",
+      "Edit(/app.json)", "Write(/app.json)",
+      "Edit(/eas.json)", "Write(/eas.json)",
+      "Edit(/.node-version)", "Write(/.node-version)",
+      "Edit(/.nvmrc)", "Write(/.nvmrc)",
+      "Edit(/.gitattributes)", "Write(/.gitattributes)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": {
+      "denyWrite": [
+        "./.dependency-cruiser.cjs", "./.dependency-cruiser.edit.cjs", "./eslint.config.mjs", "./tsconfig.json", "./knip.json",
+        "./jest.config.cjs", "./jest.adapters.cjs", "./jest.integration.cjs", "./jest.offline.cjs",
+        "./scripts", "./tooling", "./tests/invariants", "./tests/support", "./tests/fakes",
+        "./supabase/tests/invariants", "./supabase/config.toml", "./AGENTS.md", "./CLAUDE.md",
+        "./.github", "./.codex", "./.claude", "./.agents", "./package.json", "./pnpm-lock.yaml",
+        "./pnpm-workspace.yaml", "./.npmrc", "./drizzle.config.ts", "./app.json", "./eas.json",
+        "./.node-version", "./.nvmrc", "./.gitattributes"
+      ]
+    }
+  },
+  "hooks": {
+    "PostToolUse": [{ "matcher": "Edit|MultiEdit|Write", "hooks": [{
+      "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/agent-hook.mjs\" edit", "timeout": 90
+    }] }],
+    "Stop": [{ "hooks": [{
+      "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/scripts/agent-hook.mjs\" stop", "timeout": 300
+    }] }]
+  }
+}

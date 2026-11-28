@@ -1,0 +1,39 @@
+{
+  "entry": [
+    "app/**/*.{ts,tsx}",
+    "tests/**/*.test.ts",
+    "scripts/**/*.mjs",
+    "src/shared/data/supabase/tokenStorage.web.ts",
+    "tests/adapters/**/*.test.ts",
+    "src/shared/data/database/db.web.ts",
+    "src/shared/data/database/testEncryption.web.ts",
+    "scripts/**/*.ts",
+    "entity-specs/*.entity.ts"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "app/**/*.{ts,tsx}",
+    "tests/**/*.ts",
+    "scripts/**/*.mjs",
+    "scripts/**/*.ts",
+    "tooling/**/*.ts",
+    "entity-specs/**/*.ts"
+  ],
+  "ignoreDependencies": [
+    "expo-asset",
+    "expo-font",
+    "dependency-cruiser",
+    "babel-preset-expo"
+  ],
+  "jest": {
+    "config": [
+      "jest.config.cjs",
+      "jest.integration.cjs",
+      "jest.adapters.cjs",
+      "jest.offline.cjs"
+    ]
+  },
+  "ignore": [
+    "src/shared/data/supabase/database.ts"
+  ]
+}

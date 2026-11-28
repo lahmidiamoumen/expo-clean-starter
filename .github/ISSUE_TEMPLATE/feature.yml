@@ -1,0 +1,14 @@
+name: Feature proposal
+description: Propose a reusable starter capability
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: General problem, description: Explain why this belongs in a reusable starter rather than one application. }
+    validations: { required: true }
+  - type: textarea
+    id: design
+    attributes: { label: Proposed design and tradeoffs }
+    validations: { required: true }
+  - type: textarea
+    id: gates
+    attributes: { label: Mechanical tests or gates }

@@ -1,0 +1,19 @@
+name: Bug report
+description: Report a reproducible starter defect
+body:
+  - type: input
+    id: version
+    attributes: { label: Starter version }
+    validations: { required: true }
+  - type: dropdown
+    id: platform
+    attributes: { label: Platform, options: [Android, iOS, Web, Tooling or CI] }
+    validations: { required: true }
+  - type: textarea
+    id: reproduction
+    attributes: { label: Minimal reproduction and observed output }
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes: { label: Expected behavior }
+    validations: { required: true }

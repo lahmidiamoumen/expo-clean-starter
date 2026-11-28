@@ -1,0 +1,49 @@
+name: Starter checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec expo install --check
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
+        with:
+          version: 2.75.0
+      - run: supabase start
+      - run: node scripts/verify.mjs
+        env:
+          MIGRATION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - run: node scripts/release-config.mjs && pnpm exec expo export --platform android --platform ios --output-dir dist --max-workers 2
+        env:
+          EXPO_PUBLIC_BACKEND: supabase
+          EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-public-build-key
+      - name: Check native SQLCipher configuration
+        run: pnpm exec expo prebuild --platform android --no-install && node scripts/check-native-config.mjs
+      - if: always()
+        run: supabase stop
+  postgres-15-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
+        with:
+          version: 2.75.0
+      - name: Select PostgreSQL 15 compatibility target
+        run: sed -i 's/major_version = 17/major_version = 15/' supabase/config.toml
+      - run: supabase start
+      - run: supabase test db
+      - if: always()
+        run: supabase stop

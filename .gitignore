@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+dist/
+coverage/
+.env
+.env.local
+.DS_Store
+*.tsbuildinfo
+supabase/.temp/
+supabase/.branches/
+.claude/settings.local.json
+CLAUDE.local.md

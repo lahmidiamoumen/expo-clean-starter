@@ -1,0 +1,133 @@
+import { count, eq } from 'drizzle-orm';
+import type { StockLocalStore } from '../local/StockLocalStore';
+import { stockMovements } from '../local/stock.schema';
+import { applyChanges, applySnapshot } from '../local/reconcile';
+import type { RemoteStockSource } from '../remote/RemoteStockSource';
+import type { ErrorReporter } from '../../../../shared/domain/ErrorReporter';
+import { reportError } from '../../../../shared/data/reportError';
+import type { EvidenceReason } from '../remote/RemoteStockSource';
+import { isIntegrityFailure } from '../../../../shared/data/database/integrity';
+
+type SyncState = 'idle' | 'pending' | 'revoked';
+
+export class StockSyncEngine {
+  private running: Promise<SyncState> | null = null;
+  private stopped = false;
+  private halted = false;
+  constructor(private readonly store: StockLocalStore, private readonly source: RemoteStockSource,
+    private readonly report: ErrorReporter = reportError, private readonly now = Date.now) {}
+  synchronize() {
+    if (this.stopped || this.halted || this.store.metadata().status === 'integrity-error') return Promise.resolve(this.state());
+    this.running ??= this.perform().catch((error: unknown): SyncState => {
+      this.report('stock.sync', 'local-sync-failed');
+      this.halted = isIntegrityFailure(error);
+      if (!this.stopped) {
+        try { this.store.status(this.halted ? 'integrity-error' : 'storage-unavailable'); }
+        catch { this.report('stock.sync', 'status-write-failed'); }
+      }
+      return 'pending';
+    }).finally(() => { this.running = null; });
+    return this.running;
+  }
+  private state(): SyncState {
+    const status = this.store.metadata().status;
+    return status === 'revoked' ? 'revoked' : status === 'online' ? 'idle' : 'pending';
+  }
+  private async submitEvidence() {
+    const allowed = new Set<EvidenceReason>(['revoked', 'id-reused', 'invalid-operation']);
+    for (const row of this.store.evidenceQueue().filter(entry => entry.retryAt <= this.now()).slice(0, 20)) {
+      if (row.evidenceId || !row.reason || !allowed.has(row.reason as EvidenceReason)) continue;
+      const result = await this.source.submitEvidence(row.operation, row.reason as EvidenceReason);
+      if (this.stopped) return false;
+      if (!result.ok) { this.store.evidenceFailed(row.operation.operationId, this.now()); continue; }
+      this.store.markEvidence(row.operation.operationId, result.value.evidenceId);
+      this.store.verified(result.value.serverTime, this.now());
+    }
+    const metadata = this.store.metadata();
+    if (metadata.revokedAt !== null) {
+      // Undecodable evidence must remain encrypted until its retention deadline too.
+      if (this.store.reviewReport().every(row => row.evidenceId !== null)) this.store.purgeOperationalData();
+      else this.store.status('revoked-evidence-pending');
+      return false;
+    }
+    return true;
+  }
+  private async pushPending() {
+    for (const operation of this.store.pending()) {
+      const result = await this.source.push(operation);
+      if (this.stopped) return false;
+      if (result.ok) {
+        this.store.verified(result.value.serverTime, this.now());
+        applyChanges(this.store.db, this.store.tenantId, [{ kind: 'movement', seq: result.value.seq, movement: result.value }]);
+        this.store.changed();
+      } else if (result.error === 'revoked') {
+        this.store.blockActor(operation.actorId, this.now());
+        await this.submitEvidence();
+        return false;
+      } else if (['id-reused', 'invalid-operation'].includes(result.error)) {
+        this.store.quarantine(operation.operationId, result.error);
+      } else { this.store.status(result.error); return false; }
+    }
+    return true;
+  }
+  private unresolved() { return this.store.count('pending'); }
+  private async revoked() {
+    this.store.blockActor(undefined, this.now());
+    await this.submitEvidence();
+    return false;
+  }
+  private async receiveSnapshot(minimumCursor: number) {
+    const snapshot = await this.source.snapshot(this.store.reviewReport().map(row => row.operationId));
+    if (this.stopped) return false;
+    if (!snapshot.ok) {
+      if (snapshot.error === 'revoked') return this.revoked();
+      this.store.status(snapshot.error);
+      return false;
+    }
+    this.store.verified(snapshot.value.serverTime, this.now());
+    if (snapshot.value.cursor < minimumCursor) { this.store.status('invalid-response'); return false; }
+    if (this.unresolved() !== 0) return false;
+    const reconciled = new Set(snapshot.value.operations?.map(row => row.operationId));
+    if (this.store.reviewReport().some(row => !reconciled.has(row.operationId))) {
+      this.store.status('invalid-response'); return false;
+    }
+    applySnapshot(this.store.db, this.store.tenantId, snapshot.value);
+    return true;
+  }
+  private async receivePage(cursor: number) {
+    const page = await this.source.pull(cursor);
+    if (this.stopped) return false;
+    if (!page.ok) {
+      if (page.error === 'cursor-expired' && this.unresolved() === 0) return this.receiveSnapshot(cursor);
+      if (page.error === 'revoked') return this.revoked();
+      this.store.status(page.error);
+      return false;
+    }
+    this.store.verified(page.value.serverTime, this.now());
+    applyChanges(this.store.db, this.store.tenantId, page.value.changes, page.value.cursor);
+    return true;
+  }
+  private receive() {
+    const metadata = this.store.metadata();
+    const ledgerSize = this.store.db.select({ n: count() }).from(stockMovements)
+      .where(eq(stockMovements.tenantId, this.store.tenantId)).get()?.n ?? 0;
+    const needsSnapshot = (metadata.cursor === 0 || ledgerSize > 1000) && this.unresolved() === 0;
+    return needsSnapshot ? this.receiveSnapshot(metadata.cursor) : this.receivePage(metadata.cursor);
+  }
+  private async perform(): Promise<SyncState> {
+    this.store.status('syncing');
+    if (!(await this.submitEvidence())) return this.state();
+    for (let batch = 0; batch < 20 && !this.stopped; batch++) {
+      const before = this.store.metadata().cursor;
+      if (!(await this.pushPending()) || !(await this.submitEvidence()) || !(await this.receive())) return this.state();
+      if (this.store.count('pending') === 0 && this.store.metadata().cursor === before) {
+        this.store.status('online'); return 'idle';
+      }
+      // Yield between bounded batches so long queues do not monopolize the JS thread.
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+    }
+    if (!this.stopped) this.store.status('syncing');
+    return this.state();
+  }
+  stop() { this.stopped = true; return this.running ?? Promise.resolve(this.state()); }
+}

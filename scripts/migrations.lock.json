@@ -1,0 +1,21 @@
+{
+  "drizzle/0000_sleepy_psynapse.sql": "637eca290a1f49b31018dd4a15ea8a0a251cbfa8565f01fab802b5702074e574",
+  "drizzle/0001_sweet_mindworm.sql": "ba70f492081b6b19668c841217e674312a6936fc95781a1b83d4e469815effe4",
+  "drizzle/0002_skinny_killer_shrike.sql": "09cbd92135263887416e1bbea5aac8ddfb99abbb66fa14913e16d1174739a221",
+  "drizzle/0003_open_master_mold.sql": "e65891a4ce8489af103436cd02e97d8f296913d8a87ab79d449fcde3ed1c5b2f",
+  "drizzle/0004_early_gideon.sql": "c56520347c875cb7bd6a42658c0515cb1754b119a3627281407d46fb8d7614ca",
+  "supabase/migrations/20261127000100_saved_items.sql": "9a8b61c20b1d9fdfc698f0a53d09267f49b120a7b0a9a98763bebd385e73828f",
+  "supabase/migrations/20261127000200_tenancy.sql": "de51a358a679c6f6fb134c5b56040ff3bc28c1782da3cd95473663bc075e7b96",
+  "supabase/migrations/20261127000300_offline_stock.sql": "03d5f941663eea7aa0254fd0813eac094be597ba86c9f320d100dbad9ed3d522",
+  "supabase/migrations/20261127000400_stock_review.sql": "a9eb2190c02f793ceaf2c718701279c8946ffd2735d2bb72ac5ac015d9a76f26",
+  "supabase/migrations/20261127000500_audit_and_snapshot_pages.sql": "ab62f7991994ab3ca81a32cc0672f094a0ed2dc2bd0730ff5c24bf2c83022b60",
+  "drizzle/meta/0000_snapshot.json": "16b24825313efd73f80f81e66db5fe9bfbc7b3076f86a6b0b63ff28c239a703c",
+  "drizzle/meta/0001_snapshot.json": "12c35e0badfc5dbe65cab9697ed048eed9637759b746042998c94a437ad32981",
+  "drizzle/meta/0002_snapshot.json": "baed972147a17e97f0e4b3f62d8ea41c634b6e14ded456a6fd4f748fb1599324",
+  "drizzle/meta/0003_snapshot.json": "4adc2c2083fbc0a556607b0f84a0c25a9aac34a7b6671621794077f6b81c9d2f",
+  "drizzle/meta/0004_snapshot.json": "e751a7c74a15f75424940e563bf08416351ebccf520e0f037ca7ad78a3f80be0",
+  "supabase/migrations/20261127000600_remove_legacy_saved_items.sql": "e4af9de9092fbc191a2dbb5a2856b5623174c8b2317e3621848a3e5ba6ebf911",
+  "drizzle/0005_entity.sql": "caae6bacfb5d1bfb643ba64640bce299fdd2fc079bbf9dfa1b362ba0edceb0b3",
+  "drizzle/meta/0005_snapshot.json": "7160909d0476f9091c62bc4e2c2d8189ee39d6c792f3bcf3a2381c3037f730b8",
+  "supabase/migrations/20261127000700_sync_evidence_hardening.sql": "3ace907847623a5d8c80ea2ae97cd8e9c81a34809aa635f1c42d420553d23d37"
+}

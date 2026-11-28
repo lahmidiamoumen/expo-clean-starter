@@ -1,0 +1,1 @@
+ALTER TABLE `sync_metadata` ADD `blocked` integer DEFAULT false NOT NULL;
