@@ -54,3 +54,39 @@ test('a later disable is rejected while dropped and private tables are accepted'
 test('dynamic migration execution is rejected rather than silently accepted', () => {
   assert.throws(() => check("do $$begin execute 'create table public.hidden(id uuid)'; end$$;"), /explicit/);
 });
+test('exposed policies require explicit roles and reject literal USING (true)', () => {
+  for (const sql of [
+    'create policy p on public.notes to authenticated using ((TRUE));',
+    'alter policy p on public.notes using (true);',
+  ])
+    assert.throws(() => check(sql), /USING/);
+  for (const sql of [
+    'create policy p on notes to PUBLIC using (owner = current_user);',
+    'alter policy p on notes to authenticated, public;',
+    'create policy p on notes using (owner = current_user);',
+  ])
+    assert.throws(() => check(sql), /PUBLIC/);
+  check('alter policy p on notes using (enabled = true);');
+  check('create policy p on private.notes using (true);');
+});
+
+test('exposed views explicitly use invoker permissions', () => {
+  for (const sql of [
+    'create view notes_view as select * from public.notes;',
+    'create or replace view public.v with (security_invoker = false) as select * from public.notes;',
+    'alter view public.v reset (security_invoker);',
+  ])
+    assert.throws(() => check(sql), /security_invoker/);
+  check('create view public.v (id) with (security_invoker = true) as select id from public.notes;');
+  check('create view private.v as select id from public.notes;');
+});
+
+test('GRANT grantees exclude anon, including default privileges', () => {
+  for (const sql of [
+    'grant select on public.notes to anon;',
+    'grant usage on schema public to authenticated, "anon" with grant option;',
+    'alter default privileges in schema public grant select on tables to anon;',
+  ])
+    assert.throws(() => check(sql), /anon/);
+  check('grant select on public.anon to authenticated; revoke select on public.notes from anon;');
+});

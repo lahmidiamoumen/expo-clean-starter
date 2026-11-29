@@ -28,7 +28,7 @@ function statements(sql) {
     if (/^\s/.test(rest)) { i++; continue; }
     if (rest.startsWith('--')) { const end = sql.indexOf('\n', i); i = end < 0 ? sql.length : end + 1; continue; }
     if (rest.startsWith('/*')) { i = commentEnd(sql, i); continue; }
-    if (sql[i] === "'") { i = quotedEnd(sql, i, "'", /(?:^|[^\w$])e$/i.test(sql.slice(0, i))); tokens.push('@literal'); continue; }
+    if (sql[i] === "'") { const end = quotedEnd(sql, i, "'", /(?:^|[^\w$])e$/i.test(sql.slice(0, i))); tokens.push(/^'(true|on|yes|1)'$/i.test(sql.slice(i, end)) ? '@enabled' : '@literal'); i = end; continue; }
     if (sql[i] === '"') {
       const end = quotedEnd(sql, i, '"'); tokens.push('@id:' + sql.slice(i + 1, end - 1).replaceAll('""', '"')); i = end; continue;
     }
@@ -91,7 +91,67 @@ function alterTable(tokens, tables) {
   tables.set(key(table), table);
 }
 
-function applyStatement(tokens, tables) {
+function grantsRole(tokens, to, role) {
+  if (to < 0) return false;
+  let i = to + 1;
+  do {
+    if (tokens[i] === 'group') i++;
+    if (identifier(tokens[i++]) === role) return true;
+  } while (tokens[i++] === ',');
+  return false;
+}
+
+function checkPolicy(tokens, schemas) {
+  // CREATE and ALTER POLICY both start with policy_name ON table_name.
+  const table = tableName(tokens, 4);
+  if (!schemas.includes(table.schema) || tokens[table.end] === 'rename') return;
+  const using = tokens.indexOf('using', table.end);
+  const check = tokens.indexOf('with', table.end);
+  const header = tokens.slice(table.end, Math.min(...[using, check, tokens.length].filter(i => i >= 0)));
+  const to = header.indexOf('to');
+  if ((tokens[0] === 'create' && to < 0) || grantsRole(header, to, 'public')) {
+    throw new Error('Policy on ' + table.schema + '.' + table.name + ' targets PUBLIC; specify its intended roles.');
+  }
+  if (using < 0) return;
+  const expression = tokens.slice(using + 1, check < 0 ? tokens.length : check);
+  let first = 0, last = expression.length - 1;
+  while (expression[first] === '(' && expression[last] === ')') { first++; last--; }
+  if (first === last && expression[first] === 'true') {
+    throw new Error('Unconditional USING (true) policy on ' + table.schema + '.' + table.name);
+  }
+}
+
+function checkView(tokens, schemas) {
+  const creating = tokens[0] === 'create';
+  let i = tokens[1] === 'or' && tokens[2] === 'replace' ? 3 : 1;
+  if (creating && tokens[i] === 'recursive') i++;
+  if (tokens[i++] !== 'view') return;
+  if (!creating && tokens[i] === 'if') i += 2;
+  const view = tableName(tokens, i);
+  if (!schemas.includes(view.schema)) return;
+  const as = tokens.indexOf('as', view.end);
+  const header = tokens.slice(view.end, as < 0 ? tokens.length : as);
+  const clause = creating ? header.indexOf('with') : 0;
+  if (!creating && !['set', 'reset'].includes(header[0])) return;
+  const options = clause >= 0 && header[clause + 1] === '(' ? header.slice(clause + 2) : [];
+  const invoker = options.findIndex(token => token === 'security_invoker' || token === '@id:security_invoker');
+  if (!creating && invoker < 0) return;
+  const value = options[invoker + 2];
+  const enabled = options[invoker + 1] === '=' ? ['true', 'on', 'yes', '1', '@enabled'].includes(value) : true;
+  if (invoker < 0 || header[0] === 'reset' || !enabled) {
+    throw new Error('Exposed view ' + view.schema + '.' + view.name + ' requires security_invoker = true.');
+  }
+}
+
+function applyStatement(tokens, tables, schemas) {
+  if (tokens[0] === 'create' || tokens[0] === 'alter') {
+    if (tokens[1] === 'policy') checkPolicy(tokens, schemas);
+    checkView(tokens, schemas);
+  }
+  const defaultGrant = tokens.slice(0, 3).join(' ') === 'alter default privileges' && tokens.includes('grant');
+  if ((tokens[0] === 'grant' || defaultGrant) && grantsRole(tokens, tokens.indexOf('to'), 'anon')) {
+    throw new Error('GRANT to anon gives privileges to the unauthenticated role.');
+  }
   if (['do', 'execute', 'call'].includes(tokens[0])) throw new Error('Keep migration DDL explicit; procedural execution cannot be checked statically.');
   if (tokens[0] === 'create' && tokens[1] === 'schema' && tokens.includes('table')) throw new Error('Declare tables in separate CREATE TABLE statements.');
   if (tokens[0] === 'create' && tokens[1] === 'foreign') throw new Error('Foreign tables need an explicit reviewed exposure policy.');
@@ -107,7 +167,7 @@ function applyStatement(tokens, tables) {
 export function checkMigrationRls(files, schemas = ['public']) {
   const tables = new Map();
   for (const file of files) {
-    try { for (const tokens of statements(file.sql)) applyStatement(tokens, tables); }
+    try { for (const tokens of statements(file.sql)) applyStatement(tokens, tables, schemas); }
     catch (error) { throw new Error(file.name + ': ' + error.message); }
     const missing = [...tables.values()].filter(table => schemas.includes(table.schema) && !table.rls);
     if (missing.length) throw new Error(file.name + ': exposed tables without RLS: ' + missing.map(table => table.schema + '.' + table.name).join(', '));
@@ -124,5 +184,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const files = readdirSync('supabase/migrations').filter(name => name.endsWith('.sql')).sort()
     .map(name => ({ name, sql: readFileSync('supabase/migrations/' + name, 'utf8') }));
   checkMigrationRls(files, schemas);
-  console.log('Static migration check: exposed tables keep RLS enabled.');
+  console.log('Static migration check: table RLS, policy roles and predicates, view invoker options and grants passed.');
 }
