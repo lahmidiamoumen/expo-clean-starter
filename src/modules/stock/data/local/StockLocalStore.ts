@@ -7,15 +7,23 @@ import { readAdjustment } from './stock.mapper';
 import { OutboxStore } from '../../../../shared/data/sync/OutboxStore';
 import { stockFeatureId as featureId, stockOperationKind as operationKind } from '../stockProtocol';
 import { reportError } from '../../../../shared/data/reportError';
+import { QuarantinedStockStore } from './QuarantinedStockStore';
 
 export class StockLocalStore {
   readonly listeners = new Set<() => void>();
   private readonly operations: OutboxStore;
+  private readonly quarantined: QuarantinedStockStore;
   constructor(
     readonly db: LocalDatabase,
     readonly tenantId: string,
   ) {
     this.operations = new OutboxStore(db, tenantId);
+    this.quarantined = new QuarantinedStockStore(
+      db,
+      tenantId,
+      () => this.metadata().revokedAt !== null,
+      () => this.changed(),
+    );
   }
   changed() {
     for (const listener of this.listeners) {
@@ -107,7 +115,20 @@ export class StockLocalStore {
   }
   record(operation: StockAdjustment) {
     if (operation.tenantId !== this.tenantId) throw new Error('Tenant mismatch.');
-    this.db.transaction((tx) => {
+    const inserted = this.db.transaction((tx) => {
+      const existing = tx
+        .select()
+        .from(stockMovements)
+        .where(and(eq(stockMovements.tenantId, this.tenantId), eq(stockMovements.operationId, operation.operationId)))
+        .get();
+      if (
+        existing &&
+        (existing.actorId !== operation.actorId ||
+          existing.itemId !== operation.itemId ||
+          existing.delta !== operation.delta)
+      )
+        return 'id-reused' as const;
+      if (existing) return 'duplicate' as const;
       tx.update(syncMetadata)
         .set({ enqueueSequence: sql`${syncMetadata.enqueueSequence} + 1` })
         .where(this.metadataScope())
@@ -133,8 +154,10 @@ export class StockLocalStore {
           set: { pending: sql`${stockBalances.pending} + ${operation.delta}` },
         })
         .run();
+      return 'recorded' as const;
     });
-    this.changed();
+    if (inserted === 'recorded') this.changed();
+    return inserted;
   }
   pending() {
     return this.operations.pending(operationKind, readAdjustment);
@@ -193,20 +216,10 @@ export class StockLocalStore {
     return this.operations.review(operationKind);
   }
   evidenceQueue() {
-    return this.operations.review(operationKind).flatMap((row) => {
-      try {
-        return [
-          {
-            operation: readAdjustment(row.payload),
-            evidenceId: row.evidenceId,
-            reason: row.reason,
-            retryAt: row.evidenceRetryAt,
-          },
-        ];
-      } catch {
-        return [];
-      }
-    });
+    return this.quarantined.queue();
+  }
+  dismissQuarantined(operationId: string) {
+    return this.quarantined.dismiss(operationId);
   }
   markEvidence(operationId: string, evidenceId: string) {
     this.db

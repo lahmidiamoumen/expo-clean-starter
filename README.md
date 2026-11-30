@@ -82,6 +82,11 @@ tests/{unit,offline,invariants,adapters,integration,fakes}
 tooling/                      Typed entity validation, rendering and migration generation
 ```
 
+The shared sync layer includes `OutboxSyncRunner` for bounded, ordered uploads and
+`applySyncPage` for atomic feature-page plus cursor commits. Feature handlers own payload decoding,
+remote calls and feature-table reconciliation. The stock adapter also owns its evidence and snapshot
+rules.
+
 Shared code imports no feature. The composition root assembles the schemas and injects them
 into the shared database factory. Domain has no framework imports. Application consumes inward
 ports. Screens consume application contracts and expose actions through a ViewModel hook.
@@ -123,9 +128,10 @@ commit. Client reconciliation applies each pulled page and its cursor atomically
 pages may contain the same operation, which is counted once.
 
 Local confirmed and pending balances are separate. Server snapshots carry a cursor and compact the
-local confirmed ledger after it grows past 1,000 rows. Snapshot replacement requires an empty outbox,
-including quarantined entries, and is checked again after the request returns. It retains live data
-if a new write arrived during that request.
+local confirmed ledger after it grows past 1,000 rows. Replacement requires no pending upload and a
+complete server reconciliation for quarantined operations. Unresolved quarantine is retained; after
+the evidence receipt is stored, a user can dismiss its local movement while the server evidence stays.
+Replacement is checked again after the request returns and retains live data if a new write arrived.
 The Supabase adapter fetches snapshots in ordered pages of 200 items at a fixed revision. A
 concurrent server change invalidates the download, leaving the local snapshot intact for retry.
 Snapshots are bounded to fewer than 50,000 items; larger datasets require a staged snapshot adapter.
@@ -143,8 +149,8 @@ Only an explicit server `revoked` response activates offboarding; an ordinary SQ
 remains retryable. The device submits rejected evidence under its authenticated actor. Owners inspect
 immutable server evidence by ID and append one final approve/reject decision. A rejection removes the
 local pending contribution when its resolution is pulled. On confirmed revocation normal cached data
-is hidden immediately. If evidence upload succeeds, the tenant database and key are destroyed; if it
-cannot upload, encrypted evidence is preserved until upload is acknowledged or explicitly deleted.
+is hidden immediately. If evidence upload succeeds, revoked operational data and its key are destroyed;
+if evidence cannot upload, encrypted evidence is preserved until its receipt is acknowledged.
 
 Supabase workspaces require enrolled device authentication at cold start and after five minutes idle.
 The app covers sensitive UI while backgrounded. Offline editing remains limited to 24 hours after a

@@ -1,12 +1,16 @@
-import { count, eq } from 'drizzle-orm';
+import { and, count, eq } from 'drizzle-orm';
 import type { StockLocalStore } from '../local/StockLocalStore';
 import { stockMovements } from '../local/stock.schema';
-import { applyChanges, applySnapshot } from '../local/reconcile';
+import { applyAcceptedMovement, applyChanges, applySnapshot } from '../local/reconcile';
 import type { RemoteStockSource } from '../remote/RemoteStockSource';
 import type { ErrorReporter } from '../../../../shared/domain/ErrorReporter';
 import { reportError } from '../../../../shared/data/reportError';
 import type { EvidenceReason } from '../remote/RemoteStockSource';
 import { isIntegrityFailure } from '../../../../shared/data/database/integrity';
+import { OutboxStore } from '../../../../shared/data/sync/OutboxStore';
+import { OutboxSyncRunner } from '../../../../shared/data/sync/OutboxSyncRunner';
+import { stockOperationKind } from '../stockProtocol';
+import { readAdjustment } from '../local/stock.mapper';
 
 type SyncState = 'idle' | 'pending' | 'revoked';
 
@@ -14,12 +18,17 @@ export class StockSyncEngine {
   private running: Promise<SyncState> | null = null;
   private stopped = false;
   private halted = false;
+  private readonly uploader: OutboxSyncRunner;
   constructor(
     private readonly store: StockLocalStore,
     private readonly source: RemoteStockSource,
     private readonly report: ErrorReporter = reportError,
     private readonly now = Date.now,
-  ) {}
+  ) {
+    this.uploader = new OutboxSyncRunner(store.db, store.tenantId, new OutboxStore(store.db, store.tenantId), () =>
+      store.changed(),
+    );
+  }
   synchronize() {
     if (this.stopped || this.halted || this.store.metadata().status === 'integrity-error')
       return Promise.resolve(this.state());
@@ -80,27 +89,49 @@ export class StockSyncEngine {
     return true;
   }
   private async pushPending() {
-    for (const operation of this.store.pending()) {
-      const result = await this.source.push(operation);
-      if (this.stopped) return false;
-      if (result.ok) {
-        this.store.verified(result.value.serverTime, this.now());
-        applyChanges(this.store.db, this.store.tenantId, [
-          { kind: 'movement', seq: result.value.seq, movement: result.value },
-        ]);
-        this.store.changed();
-      } else if (result.error === 'revoked') {
-        this.store.blockActor(operation.actorId, this.now());
-        await this.submitEvidence();
-        return false;
-      } else if (['id-reused', 'invalid-operation'].includes(result.error)) {
-        this.store.quarantine(operation.operationId, result.error);
-      } else {
-        this.store.status(result.error);
-        return false;
-      }
+    const result = await this.uploader.drain({
+      kind: stockOperationKind,
+      decode: readAdjustment,
+      upload: async (operation) => {
+        const response = await this.source.push(operation);
+        if (this.stopped) return { type: 'retry', error: 'stopped' };
+        if (response.ok) {
+          this.store.verified(response.value.serverTime, this.now());
+          return { type: 'ok', receipt: response.value };
+        }
+        if (['revoked', 'id-reused', 'invalid-operation'].includes(response.error))
+          return { type: 'rejected', code: response.error, reason: response.error };
+        return { type: 'retry', error: response.error };
+      },
+      accepted: (transaction, _operation, receipt) => {
+        applyAcceptedMovement(transaction, this.store.tenantId, {
+          kind: 'movement',
+          seq: receipt.seq,
+          movement: receipt,
+        });
+      },
+      rejected: (transaction, operation) => {
+        transaction
+          .update(stockMovements)
+          .set({ state: 'quarantined' })
+          .where(
+            and(
+              eq(stockMovements.tenantId, this.store.tenantId),
+              eq(stockMovements.operationId, operation.operationId),
+            ),
+          )
+          .run();
+      },
+      stopAfterReject: (code) => code === 'revoked',
+      shouldStop: () => this.stopped,
+    });
+    if (result.type === 'rejected' && result.code === 'revoked') {
+      this.store.blockActor(result.operation.actorId, this.now());
+      await this.submitEvidence();
+      return false;
     }
-    return true;
+    if (result.type === 'retry') this.store.status(result.error);
+    return result.type === 'drained';
   }
   private unresolved() {
     return this.store.count('pending');
@@ -120,7 +151,6 @@ export class StockSyncEngine {
       }
       if (!permission.value) {
         this.store.blockWrites();
-        return false;
       }
     }
     this.store.verified(serverTime, this.now());
@@ -194,6 +224,7 @@ export class StockSyncEngine {
   }
   stop() {
     this.stopped = true;
+    this.uploader.stop();
     return this.running ?? Promise.resolve(this.state());
   }
 }

@@ -45,21 +45,12 @@ export class ${name}LocalStore {
   initialize(verifiedAt: number) { this.db.insert(syncMetadata).values({ tenantId:this.tenantId,featureId,verifiedAt,lastSeenAt:verifiedAt }).onConflictDoNothing().run(); }
   changed() { for(const listener of this.listeners) listener(); }
   rows() { return this.db.select().from(${camel}Events).where(eq(${camel}Events.tenantId,this.tenantId)).orderBy(${camel}Events.recordedAt).all(); }
-  pending() { return this.db.select().from(${camel}Events).where(and(eq(${camel}Events.tenantId,this.tenantId),eq(${camel}Events.state,'pending'))).all(); }
   status() { return this.db.select().from(syncMetadata).where(and(eq(syncMetadata.tenantId,this.tenantId),eq(syncMetadata.featureId,featureId))).get()?.status ?? 'offline'; }
   append(operation: ${event}) { this.db.transaction(tx=>{
     tx.update(syncMetadata).set({enqueueSequence:sql\`${'${syncMetadata.enqueueSequence}'} + 1\`}).where(and(eq(syncMetadata.tenantId,this.tenantId),eq(syncMetadata.featureId,featureId))).run();
     tx.insert(${camel}Events).values({...operation,state:'pending'}).run();
     tx.insert(outbox).values({tenantId:this.tenantId,operationId:operation.operationId,actorId:operation.actorId,payload:JSON.stringify(operation),state:'pending',kind:operationKind,
       sequence:sql\`(select enqueue_sequence from sync_metadata where tenant_id=${'${this.tenantId}'} and feature_id=${'${featureId}'})\`}).run();
-  }); this.changed(); }
-  confirm(operationId:string) { this.db.transaction(tx=>{
-    tx.update(${camel}Events).set({state:'confirmed'}).where(and(eq(${camel}Events.tenantId,this.tenantId),eq(${camel}Events.operationId,operationId))).run();
-    tx.delete(outbox).where(and(eq(outbox.tenantId,this.tenantId),eq(outbox.kind,operationKind),eq(outbox.operationId,operationId))).run();
-  }); this.changed(); }
-  quarantine(operationId:string) { this.db.transaction(tx=>{
-    tx.update(${camel}Events).set({state:'quarantined'}).where(and(eq(${camel}Events.tenantId,this.tenantId),eq(${camel}Events.operationId,operationId))).run();
-    tx.update(outbox).set({state:'quarantined',reason:'rejected'}).where(and(eq(outbox.tenantId,this.tenantId),eq(outbox.kind,operationKind),eq(outbox.operationId,operationId))).run();
   }); this.changed(); }
   setStatus(status:string) { this.db.update(syncMetadata).set({status}).where(and(eq(syncMetadata.tenantId,this.tenantId),eq(syncMetadata.featureId,featureId))).run(); this.changed(); }
   count() { return new OutboxStore(this.db, this.tenantId).count(operationKind, 'pending'); }
@@ -105,26 +96,54 @@ export class OfflineFirst${name}Repository implements ${name}Repository {
   }
   close(){this.locked=true;this.release();this.listeners.clear();}
 }`],
-  [base + '/data/sync/' + name + 'SyncEngine.ts', `import type { ${name}LocalStore } from '../local/${name}LocalStore';
+  [base + '/data/sync/' + name + 'SyncEngine.ts', `import { and, eq } from 'drizzle-orm';
+import { OutboxStore } from '../../../../shared/data/sync/OutboxStore';
+import { OutboxSyncRunner } from '../../../../shared/data/sync/OutboxSyncRunner';
+import { ${camel}Events } from '../local/${event}.schema.generated';
+import type { ${event} } from '../../domain/${event}.generated';
+import type { ${name}LocalStore } from '../local/${name}LocalStore';
 import type { Remote${name}Source } from '../remote/Remote${name}Source';
-export class ${name}SyncEngine { private stopped=false;private running:Promise<void>|null=null;
-  constructor(private readonly store:${name}LocalStore,private readonly source:Remote${name}Source){}
-  synchronize(){if(this.stopped)return Promise.resolve();this.running??=this.perform().finally(()=>{this.running=null;});return this.running;}
+const operationKind = '${kind}';
+function decode(payload: string): ${event} {
+  const value = JSON.parse(payload) as Partial<${event}>;
+  if (typeof value.operationId !== 'string' || typeof value.tenantId !== 'string' ||
+      typeof value.actorId !== 'string' || typeof value.text !== 'string' || typeof value.recordedAt !== 'number')
+    throw new Error('Invalid ${event} payload');
+  return value as ${event};
+}
+export class ${name}SyncEngine {
+  private running: Promise<void> | null = null;
+  private readonly runner: OutboxSyncRunner;
+  constructor(private readonly store: ${name}LocalStore, private readonly source: Remote${name}Source) {
+    this.runner = new OutboxSyncRunner(store.db, store.tenantId, new OutboxStore(store.db, store.tenantId), () => store.changed());
+  }
+  synchronize() {
+    this.running ??= this.perform().finally(() => { this.running = null; });
+    return this.running;
+  }
   private async perform() {
     this.store.setStatus('syncing');
-    for (const operation of this.store.pending()) {
-      const result = await this.source.push(operation);
-      if (this.stopped) return;
-      if (result.ok) this.store.confirm(operation.operationId);
-      else if (result.error === 'rejected') this.store.quarantine(operation.operationId);
-      else {
-        this.store.setStatus(result.error);
-        return;
-      }
-    }
-    this.store.setStatus('online');
+    const result = await this.runner.drain({
+      kind: operationKind,
+      decode,
+      upload: async (operation) => {
+        const response = await this.source.push(operation);
+        if (response.ok) return { type: 'ok', receipt: response.value };
+        if (response.error === 'rejected') return { type: 'rejected', code: response.error, reason: response.error };
+        return { type: 'retry', error: response.error };
+      },
+      accepted: (transaction, operation) => {
+        transaction.update(${camel}Events).set({ state: 'confirmed' }).where(and(eq(${camel}Events.tenantId, operation.tenantId), eq(${camel}Events.operationId, operation.operationId))).run();
+      },
+      rejected: (transaction, operation) => {
+        transaction.update(${camel}Events).set({ state: 'quarantined' }).where(and(eq(${camel}Events.tenantId, operation.tenantId), eq(${camel}Events.operationId, operation.operationId))).run();
+      },
+    });
+    if (result.type === 'drained') this.store.setStatus('online');
+    else if (result.type === 'retry') this.store.setStatus(result.error);
   }
-  stop(){this.stopped=true;return this.running??Promise.resolve();}}
+  async stop() { this.runner.stop(); await this.running; }
+}
 `],
   [base + '/presentation/use' + name + 'ViewModel.ts', `import { useCallback,useState,useSyncExternalStore } from 'react';
 import type { ${name}Repository } from '..';

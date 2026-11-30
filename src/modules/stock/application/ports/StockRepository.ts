@@ -13,13 +13,24 @@ export interface StockState {
   readonly items: readonly StockItemView[];
   readonly pending: number;
   readonly quarantined: number;
+  readonly quarantinedOperations?: readonly QuarantinedStockOperation[];
   readonly readOnly: boolean;
   readonly status: string;
 }
-export interface StockRepository {
+export interface QuarantinedStockOperation {
+  readonly operationId: string;
+  readonly itemId: string;
+  readonly delta: number;
+  readonly reason: string;
+  readonly canDismiss: boolean;
+}
+export interface StockAdjustmentRepository {
+  item(itemId: string): { onHand: number; active: boolean } | undefined;
+  record(itemId: string, delta: number, operationId?: string): Promise<Result<void, StockError>>;
+}
+export interface StockRepository extends StockAdjustmentRepository {
   setPage(page: number): void;
   snapshot(): StockState;
   subscribe(listener: () => void): () => void;
-  item(itemId: string): { onHand: number; active: boolean } | undefined;
-  record(itemId: string, delta: number): Promise<Result<void, StockError>>;
+  dismissQuarantined?(operationId: string): Promise<Result<void, StockError>>;
 }

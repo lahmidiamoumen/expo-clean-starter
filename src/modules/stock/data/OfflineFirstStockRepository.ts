@@ -43,6 +43,7 @@ export class OfflineFirstStockRepository implements StockRepository {
     const metadata = this.store.metadata();
     const now = (this.runtime.now ?? Date.now)();
     const rows = this.store.rows(this.page * 200);
+    const quarantined = this.store.count('quarantined');
     return {
       page: this.page,
       hasMore: rows.length > 200,
@@ -52,7 +53,19 @@ export class OfflineFirstStockRepository implements StockRepository {
         return { itemId: row.itemId, name: row.name, onHand, pending, discrepancy: onHand < 0 };
       }),
       pending: this.store.count('pending'),
-      quarantined: this.store.count('quarantined'),
+      quarantined,
+      quarantinedOperations:
+        quarantined === 0
+          ? []
+          : this.store
+              .evidenceQueue()
+              .map((entry) => ({
+                operationId: entry.operation.operationId,
+                itemId: entry.operation.itemId,
+                delta: entry.operation.delta,
+                reason: entry.reason ?? 'rejected',
+                canDismiss: entry.evidenceId !== null && metadata.revokedAt === null && !this.isReadOnly(metadata, now),
+              })),
       readOnly: this.isReadOnly(metadata, now),
       status: metadata.status,
     };
@@ -74,23 +87,35 @@ export class OfflineFirstStockRepository implements StockRepository {
       this.listeners.delete(listener);
     };
   }
-  record(itemId: string, delta: number) {
+  record(itemId: string, delta: number, operationId?: string) {
     if (this.locked) return Promise.resolve(failure('read-only'));
     try {
-      return Promise.resolve(this.recordLocal(itemId, delta));
+      return Promise.resolve(this.recordLocal(itemId, delta, operationId));
     } catch {
       reportError('stock.repository', 'local-write-failed');
       return Promise.resolve(failure('storage-unavailable'));
     }
   }
-  private recordLocal(itemId: string, delta: number) {
+  dismissQuarantined(operationId: string) {
+    if (this.locked) return Promise.resolve(failure('read-only'));
+    try {
+      const metadata = this.store.observeClock((this.runtime.now ?? Date.now)());
+      if (this.isReadOnly(metadata, (this.runtime.now ?? Date.now)())) return Promise.resolve(failure('read-only'));
+      const result = this.store.dismissQuarantined(operationId);
+      return Promise.resolve(result === 'dismissed' ? success(undefined) : failure(result));
+    } catch {
+      reportError('stock.repository', 'quarantine-dismiss-failed');
+      return Promise.resolve(failure('storage-unavailable'));
+    }
+  }
+  private recordLocal(itemId: string, delta: number, operationId?: string) {
     const now = (this.runtime.now ?? Date.now)();
     const metadata = this.store.observeClock(now);
     if (this.isReadOnly(metadata, now)) return failure('read-only');
     const item = this.store.item(itemId);
     if (!item?.active) return failure('unknown-item');
     const operation = adjustmentSchema.safeParse({
-      operationId: this.id(),
+      operationId: operationId ?? this.id(),
       tenantId: this.principal.tenantId,
       actorId: this.principal.userId,
       itemId,
@@ -98,7 +123,8 @@ export class OfflineFirstStockRepository implements StockRepository {
       recordedAt: (this.runtime.now ?? Date.now)(),
     });
     if (!operation.success) return failure('invalid-adjustment');
-    this.store.record(operation.data);
+    const saved = this.store.record(operation.data);
+    if (saved === 'id-reused') return failure('id-reused');
     try {
       this.runtime.requestSync?.();
     } catch {

@@ -1,7 +1,8 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { LocalDatabase } from '../../../../shared/data/database/types';
 import { stockItems, stockBalances, stockMovements } from './stock.schema';
-import { outbox, syncMetadata } from '../../../../shared/data/sync/outbox.schema';
+import { outbox } from '../../../../shared/data/sync/outbox.schema';
+import { applySyncPage } from '../../../../shared/data/sync/applySyncPage';
 import type { StockChange, StockSnapshot } from '../remote/RemoteStockSource';
 import { stockFeatureId, stockOperationKind } from '../stockProtocol';
 import { DatabaseIntegrityError } from '../../../../shared/data/database/integrity';
@@ -36,7 +37,12 @@ function applyResolution(tx: Transaction, tenantId: string, change: Extract<Stoc
     .run();
 }
 
-function applyMovement(tx: Transaction, tenantId: string, change: Extract<StockChange, { kind: 'movement' }>) {
+function applyMovement(
+  tx: Transaction,
+  tenantId: string,
+  change: Extract<StockChange, { kind: 'movement' }>,
+  removeOutbox = true,
+) {
   const movement = change.movement;
   if (movement.tenantId !== tenantId) throw new DatabaseIntegrityError('Remote tenant mismatch.');
   const key = and(eq(stockMovements.tenantId, tenantId), eq(stockMovements.operationId, movement.operationId));
@@ -66,80 +72,96 @@ function applyMovement(tx: Transaction, tenantId: string, change: Extract<StockC
       },
     })
     .run();
-  tx.delete(outbox)
-    .where(
-      and(
-        eq(outbox.tenantId, tenantId),
-        eq(outbox.kind, stockOperationKind),
-        eq(outbox.operationId, movement.operationId),
-      ),
-    )
-    .run();
+  if (removeOutbox)
+    tx.delete(outbox)
+      .where(
+        and(
+          eq(outbox.tenantId, tenantId),
+          eq(outbox.kind, stockOperationKind),
+          eq(outbox.operationId, movement.operationId),
+        ),
+      )
+      .run();
+}
+
+function applyChangesToTransaction(tx: Transaction, tenantId: string, changes: StockChange[]) {
+  for (const change of changes) {
+    if (change.kind === 'catalog') applyCatalog(tx, tenantId, change);
+    else if (change.kind === 'resolution') applyResolution(tx, tenantId, change);
+    else if (change.kind === 'movement') applyMovement(tx, tenantId, change);
+  }
+}
+
+export function applyAcceptedMovement(
+  tx: Transaction,
+  tenantId: string,
+  change: Extract<StockChange, { kind: 'movement' }>,
+) {
+  applyMovement(tx, tenantId, change, false);
 }
 
 export function applyChanges(db: LocalDatabase, tenantId: string, changes: StockChange[], cursor?: number) {
-  db.transaction((tx) => {
-    for (const change of changes) {
-      if (change.kind === 'catalog') applyCatalog(tx, tenantId, change);
-      else if (change.kind === 'resolution') applyResolution(tx, tenantId, change);
-      else if (change.kind === 'movement') applyMovement(tx, tenantId, change);
-    }
-    if (cursor !== undefined)
-      tx.update(syncMetadata)
-        .set({ cursor })
-        .where(and(eq(syncMetadata.tenantId, tenantId), eq(syncMetadata.featureId, stockFeatureId)))
-        .run();
-  });
+  if (cursor === undefined) db.transaction((tx) => applyChangesToTransaction(tx, tenantId, changes));
+  else
+    applySyncPage({
+      db,
+      tenantId,
+      featureId: stockFeatureId,
+      cursor,
+      apply: (tx) => applyChangesToTransaction(tx, tenantId, changes),
+    });
 }
 export function applySnapshot(db: LocalDatabase, tenantId: string, snapshot: StockSnapshot) {
-  db.transaction((tx) => {
-    const queued = tx
-      .select()
-      .from(outbox)
-      .where(and(eq(outbox.tenantId, tenantId), eq(outbox.kind, stockOperationKind)))
-      .all();
-    if (queued.some((row) => row.state === 'pending')) throw new Error('Unresolved outbox.');
-    const retained = retainQuarantine(
-      tx,
-      tenantId,
-      snapshot,
-      queued.map((row) => row.operationId),
-    );
-    tx.delete(stockItems).where(eq(stockItems.tenantId, tenantId)).run();
-    tx.delete(stockBalances).where(eq(stockBalances.tenantId, tenantId)).run();
-    tx.delete(stockMovements).where(eq(stockMovements.tenantId, tenantId)).run();
-    for (const movement of retained) {
-      tx.insert(stockMovements)
-        .values({ ...movement, state: 'quarantined' })
-        .run();
-    }
-    for (let offset = 0; offset < snapshot.items.length; offset += 100) {
-      tx.insert(stockItems)
-        .values(snapshot.items.slice(offset, offset + 100).map((item) => ({ tenantId, ...item })))
-        .run();
-    }
-    for (let offset = 0; offset < snapshot.balances.length; offset += 100) {
-      tx.insert(stockBalances)
-        .values(
-          snapshot.balances
-            .slice(offset, offset + 100)
-            .map((balance) => ({ tenantId, itemId: balance.itemId, confirmed: balance.quantity })),
-        )
-        .run();
-    }
-    for (const movement of retained) {
-      tx.insert(stockBalances)
-        .values({ tenantId, itemId: movement.itemId, pending: movement.delta })
-        .onConflictDoUpdate({
-          target: [stockBalances.tenantId, stockBalances.itemId],
-          set: { pending: sql`${stockBalances.pending} + ${movement.delta}` },
-        })
-        .run();
-    }
-    tx.update(syncMetadata)
-      .set({ cursor: snapshot.cursor })
-      .where(and(eq(syncMetadata.tenantId, tenantId), eq(syncMetadata.featureId, stockFeatureId)))
-      .run();
+  applySyncPage({
+    db,
+    tenantId,
+    featureId: stockFeatureId,
+    cursor: snapshot.cursor,
+    apply: (tx) => {
+      const queued = tx
+        .select()
+        .from(outbox)
+        .where(and(eq(outbox.tenantId, tenantId), eq(outbox.kind, stockOperationKind)))
+        .all();
+      if (queued.some((row) => row.state === 'pending')) throw new Error('Unresolved outbox.');
+      const retained = retainQuarantine(
+        tx,
+        tenantId,
+        snapshot,
+        queued.map((row) => row.operationId),
+      );
+      tx.delete(stockItems).where(eq(stockItems.tenantId, tenantId)).run();
+      tx.delete(stockBalances).where(eq(stockBalances.tenantId, tenantId)).run();
+      tx.delete(stockMovements).where(eq(stockMovements.tenantId, tenantId)).run();
+      for (const movement of retained) {
+        tx.insert(stockMovements)
+          .values({ ...movement, state: 'quarantined' })
+          .run();
+      }
+      for (let offset = 0; offset < snapshot.items.length; offset += 100) {
+        tx.insert(stockItems)
+          .values(snapshot.items.slice(offset, offset + 100).map((item) => ({ tenantId, ...item })))
+          .run();
+      }
+      for (let offset = 0; offset < snapshot.balances.length; offset += 100) {
+        tx.insert(stockBalances)
+          .values(
+            snapshot.balances
+              .slice(offset, offset + 100)
+              .map((balance) => ({ tenantId, itemId: balance.itemId, confirmed: balance.quantity })),
+          )
+          .run();
+      }
+      for (const movement of retained) {
+        tx.insert(stockBalances)
+          .values({ tenantId, itemId: movement.itemId, pending: movement.delta })
+          .onConflictDoUpdate({
+            target: [stockBalances.tenantId, stockBalances.itemId],
+            set: { pending: sql`${stockBalances.pending} + ${movement.delta}` },
+          })
+          .run();
+      }
+    },
   });
 }
 

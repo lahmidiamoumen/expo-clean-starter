@@ -14,7 +14,7 @@ import { featureRegistrations } from './featureRegistry.generated';
 import { testEncryption } from '../shared/data/database/testEncryption';
 import { reportError } from '../shared/data/reportError';
 import { unlockDevice } from '../shared/data/deviceUnlock';
-import type { Principal } from '../modules/tenancy';
+import { canResumeWorkspace, canSelectMembership, type Principal } from '../modules/tenancy';
 
 const savedSchema = z.object({
   userId: z.guid(),
@@ -57,8 +57,7 @@ export function connect(url: string, key: string): Access {
         await auth.signOut();
       },
       async select(membership) {
-        if (!available.some((m) => m.tenantId === membership.tenantId && m.role === membership.role))
-          return failure('storage-unavailable');
+        if (!canSelectMembership(available, membership)) return failure('storage-unavailable');
         const principal = { userId, tenantId: membership.tenantId, role: membership.role };
         return selectWorkspace(client, { ...principal, name: membership.name, verifiedAt }, namespace);
       },
@@ -86,7 +85,8 @@ export function connect(url: string, key: string): Access {
         if (!raw) return failure('unavailable');
         const saved = savedSchema.parse(JSON.parse(raw));
         const session = await auth.session();
-        if (!session.ok || session.value?.userId !== saved.userId) return failure('unavailable');
+        if (!session.ok || !canResumeWorkspace(session.value?.userId ?? null, saved.userId))
+          return failure('unavailable');
         return success(
           login(saved.userId, [{ tenantId: saved.tenantId, name: saved.name, role: saved.role }], saved.verifiedAt),
         );

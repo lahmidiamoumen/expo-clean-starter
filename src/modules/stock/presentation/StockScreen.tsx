@@ -1,10 +1,13 @@
-import { FlatList, Text, View } from 'react-native';
+import { randomUUID } from 'expo-crypto';
 import { useState } from 'react';
-import type { StockRepository, EvidenceReviewRepository } from '..';
-import { EvidenceReviewScreen } from './EvidenceReviewScreen';
-import { useStockViewModel } from './useStockViewModel';
+import { FlatList, Text, View } from 'react-native';
+import type { EvidenceReviewRepository, StockRepository } from '..';
 import { Action } from '../../../shared/ui/Action';
 import { styles } from '../../../shared/ui/styles';
+import { EvidenceReviewScreen } from './EvidenceReviewScreen';
+import { StockCatalogList } from './StockCatalogList';
+import { useStockViewModel, type StockIntent } from './useStockViewModel';
+
 interface Props {
   stock: StockRepository;
   sync: () => Promise<void>;
@@ -13,18 +16,30 @@ interface Props {
   switchWorkspace: () => void;
   evidenceReview?: EvidenceReviewRepository;
 }
-export function StockScreen({ stock, sync, review, leave, switchWorkspace, evidenceReview }: Props) {
+
+type ScreenMode = 'adjustments' | 'catalog' | 'evidence';
+
+export function StockScreen(props: Props) {
+  const [mode, setMode] = useState<ScreenMode>('adjustments');
+  if (mode === 'catalog') return <StockCatalogList stock={props.stock} back={() => setMode('adjustments')} />;
+  if (mode === 'evidence' && props.evidenceReview)
+    return <EvidenceReviewScreen repository={props.evidenceReview} leave={() => setMode('adjustments')} />;
+  return (
+    <StockAdjustments {...props} openCatalog={() => setMode('catalog')} openEvidence={() => setMode('evidence')} />
+  );
+}
+
+function StockAdjustments({
+  stock,
+  sync,
+  review,
+  leave,
+  switchWorkspace,
+  evidenceReview,
+  openCatalog,
+  openEvidence,
+}: Props & { openCatalog: () => void; openEvidence: () => void }) {
   const vm = useStockViewModel(stock);
-  const [reviewing, setReviewing] = useState(false);
-  if (reviewing && evidenceReview)
-    return (
-      <EvidenceReviewScreen
-        repository={evidenceReview}
-        leave={() => {
-          setReviewing(false);
-        }}
-      />
-    );
   return (
     <FlatList
       data={vm.state.items}
@@ -48,13 +63,17 @@ export function StockScreen({ stock, sync, review, leave, switchWorkspace, evide
           )}
         </>
       }
-      renderItem={({ item }) => <StockRow item={item} readOnly={vm.state.readOnly} adjust={vm.adjust} />}
+      renderItem={({ item }) => <StockRow item={item} readOnly={vm.state.readOnly} dispatch={vm.dispatch} />}
       ListFooterComponent={
         <>
-          {vm.state.page > 0 && <Action label="Previous page" run={vm.previousPage} />}
-          {vm.state.hasMore && <Action label="Next page" run={vm.nextPage} />}
+          {vm.state.page > 0 && (
+            <Action label="Previous page" run={() => void vm.dispatch({ type: 'previous-page' })} />
+          )}
+          {vm.state.hasMore && <Action label="Next page" run={() => void vm.dispatch({ type: 'next-page' })} />}
           <Action label="Sync now" run={() => void sync()} />
-          {evidenceReview && <Action label="Review recorded movements" run={() => setReviewing(true)} />}
+          <Action label="Read-only catalog" run={openCatalog} />
+          <QuarantinedOperations operations={vm.state.quarantinedOperations ?? []} dispatch={vm.dispatch} />
+          {evidenceReview && <Action label="Review recorded movements" run={openEvidence} />}
           {vm.state.quarantined > 0 && <Action label="Share evidence references" run={() => void review()} />}
           <Action label="Change workspace" run={switchWorkspace} />
           <Action label="Sign out" run={leave} />
@@ -64,15 +83,39 @@ export function StockScreen({ stock, sync, review, leave, switchWorkspace, evide
   );
 }
 
+function QuarantinedOperations({
+  operations,
+  dispatch,
+}: {
+  operations: NonNullable<StockViewModel['state']['quarantinedOperations']>;
+  dispatch: (intent: StockIntent) => Promise<void>;
+}) {
+  return operations.map((operation) => (
+    <View key={operation.operationId} style={{ gap: 8 }}>
+      <Text style={styles.error}>
+        {operation.itemId} · {operation.delta} · {operation.reason}
+      </Text>
+      {operation.canDismiss ? (
+        <Action
+          label="Dismiss movement"
+          run={() => void dispatch({ type: 'dismiss-quarantined', operationId: operation.operationId })}
+        />
+      ) : (
+        <Text>Waiting for server evidence before this can be dismissed.</Text>
+      )}
+    </View>
+  ));
+}
+
 type StockViewModel = ReturnType<typeof useStockViewModel>;
 function StockRow({
   item,
   readOnly,
-  adjust,
+  dispatch,
 }: {
   item: StockViewModel['state']['items'][number];
   readOnly: boolean;
-  adjust: StockViewModel['adjust'];
+  dispatch: (intent: StockIntent) => Promise<void>;
 }) {
   return (
     <View style={{ gap: 8 }}>
@@ -80,8 +123,16 @@ function StockRow({
         {item.name} · {item.onHand} on hand · {item.pending} pending
       </Text>
       {item.discrepancy && <Text style={styles.error}>Stock discrepancy</Text>}
-      <Action label={'Receive one ' + item.name} disabled={readOnly} run={() => void adjust(item.itemId, 1)} />
-      <Action label={'Record one used ' + item.name} disabled={readOnly} run={() => void adjust(item.itemId, -1)} />
+      <Action
+        label={'Receive one ' + item.name}
+        disabled={readOnly}
+        run={() => void dispatch({ type: 'adjust', itemId: item.itemId, delta: 1, operationId: randomUUID() })}
+      />
+      <Action
+        label={'Record one used ' + item.name}
+        disabled={readOnly}
+        run={() => void dispatch({ type: 'adjust', itemId: item.itemId, delta: -1, operationId: randomUUID() })}
+      />
     </View>
   );
 }
