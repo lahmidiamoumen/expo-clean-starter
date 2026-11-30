@@ -1,13 +1,13 @@
-import { useCallback, useReducer, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useReducer, useSyncExternalStore } from 'react';
 import type { StockRepository, StockState } from '..';
 import { recordStockAdjustment } from '../application/use-cases/RecordStockAdjustment';
+import type { PagedError, PagedSnapshot } from '../../../shared/domain/paging';
 
 export type StockIntent =
   | { type: 'adjust'; itemId: string; delta: number; operationId: string }
   | { type: 'dismiss-quarantined'; operationId: string }
-  | { type: 'load-more' }
-  | { type: 'next-page' }
-  | { type: 'previous-page' };
+  | { type: 'retry-list' }
+  | { type: 'load-more' };
 
 type Feedback = { error: string; warning: string };
 type FeedbackAction = { type: 'adjustment-succeeded'; warning: string } | { type: 'adjustment-failed'; error: string };
@@ -21,10 +21,35 @@ function reduceFeedback(state: Feedback, action: FeedbackAction): Feedback {
   }
 }
 
-export function useStockViewModel(repository: StockRepository) {
+const emptyPage: PagedSnapshot<StockState['items'][number]> = {
+  items: [],
+  hasMoreLocal: false,
+  source: { status: 'idle' },
+  mediator: { status: 'complete' },
+};
+
+export type ListFooterState =
+  | { readonly kind: 'hidden' }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'error'; readonly error: PagedError }
+  | { readonly kind: 'end' };
+
+function selectListFooter(page: PagedSnapshot<StockState['items'][number]>): ListFooterState {
+  if (page.mediator.status === 'loading') return { kind: 'loading' };
+  if (page.source.status === 'error') return { kind: 'error', error: page.source.error };
+  if (page.mediator.status === 'error') return { kind: 'error', error: page.mediator.error };
+  if (!page.hasMoreLocal && page.mediator.status === 'complete' && page.items.length > 0) return { kind: 'end' };
+  return { kind: 'hidden' };
+}
+
+export function useStockViewModel(repository: StockRepository, paging = false) {
   const subscribe = useCallback((callback: () => void) => repository.subscribe(callback), [repository]);
   const snapshot = useCallback(() => repository.snapshot(), [repository]);
   const state: StockState = useSyncExternalStore(subscribe, snapshot);
+  const source = useMemo(() => (paging ? repository.observeCatalog?.('') : undefined), [paging, repository]);
+  const subscribePage = useCallback((listener: () => void) => source?.subscribe(listener) ?? (() => {}), [source]);
+  const snapshotPage = useCallback(() => source?.getSnapshot() ?? emptyPage, [source]);
+  const page = useSyncExternalStore(subscribePage, snapshotPage);
   const [feedback, reduce] = useReducer(reduceFeedback, { error: '', warning: '' });
 
   const runAdjustment = useCallback(
@@ -60,29 +85,23 @@ export function useStockViewModel(repository: StockRepository) {
           return;
         }
         case 'load-more':
-          repository.loadMore?.();
+          source?.loadMore();
           return;
-        case 'next-page':
-          repository.setPage(state.page + 1);
+        case 'retry-list':
+          source?.retry();
           return;
-        case 'previous-page':
-          repository.setPage(state.page - 1);
       }
     },
-    [repository, runAdjustment, state.page],
+    [repository, runAdjustment, source],
   );
 
   return {
-    state,
+    state: paging ? { ...state, items: page.items } : state,
+    page,
+    listFooter: selectListFooter(page),
     error: feedback.error,
     warning: feedback.warning,
     dispatch,
     adjust: runAdjustment,
-    nextPage: () => {
-      void dispatch({ type: 'next-page' });
-    },
-    previousPage: () => {
-      void dispatch({ type: 'previous-page' });
-    },
   };
 }

@@ -1,17 +1,17 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useStockViewModel } from './useStockViewModel';
 import { FlatList, Text } from 'react-native';
 import type { StockRepository } from '..';
 import { Action } from '../../../shared/ui/Action';
 import { styles } from '../../../shared/ui/styles';
+import { StockPagingFooter } from './StockPagingFooter';
 
 export function StockCatalogList({ stock, back }: { stock: StockRepository; back: () => void }) {
-  const subscribe = useCallback((listener: () => void) => stock.subscribe(listener), [stock]);
-  const snapshot = useCallback(() => stock.snapshot(), [stock]);
-  const state = useSyncExternalStore(subscribe, snapshot);
+  const { state, dispatch, listFooter } = useStockViewModel(stock, true);
   return (
     <FlatList
+      testID="catalog-list"
       data={state.items}
-      onEndReached={() => stock.loadMore?.()}
+      onEndReached={() => void dispatch({ type: 'load-more' })}
       onEndReachedThreshold={0.5}
       keyExtractor={(item) => item.itemId}
       ListHeaderComponent={
@@ -27,6 +27,7 @@ export function StockCatalogList({ stock, back }: { stock: StockRepository; back
       )}
       ListFooterComponent={
         <>
+          <StockPagingFooter state={listFooter} retry={() => void dispatch({ type: 'retry-list' })} />
           <Action label="Back to adjustments" run={back} />
         </>
       }

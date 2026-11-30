@@ -3,10 +3,13 @@ import { scheduleSync } from '../shared/data/sync/SyncScheduler';
 import * as syncSchema from '../shared/data/sync/outbox.schema';
 import type { Principal } from '../modules/tenancy';
 import type { Workspace } from '../presentation/workspace';
-import type { FeatureFactory, FeatureRuntime } from './features';
+import type { FeatureContext, FeatureFactory, FeatureRuntime } from './features';
 import { count, eq } from 'drizzle-orm';
 import { outbox } from '../shared/data/sync/outbox.schema';
 import type { LocalDatabase } from '../shared/data/database/types';
+import { createRemoteKeysStore } from '../shared/data/paging/RemoteKeysStore';
+import { PagedStreamCoordinator } from '../shared/data/paging/PagedStreamCoordinator';
+import { createTransactionalRemoteMediator } from '../shared/data/paging/createTransactionalRemoteMediator';
 
 function hasUnresolvedWork(database: LocalDatabase, tenantId: string) {
   return (database.select({ total: count() }).from(outbox).where(eq(outbox.tenantId, tenantId)).get()?.total ?? 0) > 0;
@@ -45,6 +48,24 @@ function workspaceSchema(factories: readonly FeatureFactory[]) {
   return schema;
 }
 
+function featureContext(
+  database: LocalDatabase,
+  principal: Principal,
+  verifiedAt: number,
+  requestSync: () => void,
+): FeatureContext {
+  const remoteKeys = createRemoteKeysStore(database);
+  return {
+    database,
+    principal,
+    verifiedAt,
+    requestSync,
+    remoteKeys,
+    pagingStreams: new PagedStreamCoordinator(),
+    createRemoteMediator: (options) => createTransactionalRemoteMediator({ database, remoteKeys }, options),
+  };
+}
+
 export async function openWorkspace(
   principal: Principal,
   verifiedAt: number,
@@ -57,15 +78,13 @@ export async function openWorkspace(
     namespace + '_' + principal.userId + '_' + principal.tenantId,
     options,
   );
+  let requestSync = () => {};
+  const runtimeContext = featureContext(database.database, principal, verifiedAt, () => requestSync());
   const runtimes: FeatureRuntime[] = [];
   let terminal = false;
   let termination: Promise<void> | null = null;
-  let requestSync = () => {};
   try {
-    for (const factory of factories)
-      runtimes.push(
-        factory.open({ database: database.database, principal, verifiedAt, requestSync: () => requestSync() }),
-      );
+    runtimes.push(...factories.map((factory) => factory.open(runtimeContext)));
     const terminateRevoked = () => {
       terminal = true;
       return (termination ??= finishRevoked(database, runtimes, principal.tenantId).catch((error: unknown) => {

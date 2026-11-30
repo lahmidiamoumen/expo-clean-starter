@@ -1,3 +1,4 @@
+import { createPagedSqlitePager } from '../../../shared/data/paging/createPagedSqlitePager';
 import { failure, success } from '../../../shared/domain/Result';
 import type { Principal } from '../../tenancy';
 import { offlineAccess } from '../../tenancy';
@@ -10,7 +11,6 @@ export class OfflineFirstStockRepository implements StockRepository {
   private current: StockState;
   private locked = false;
   private page = 0;
-  private windowSize = 200;
   private readonly unsubscribe: () => void;
   constructor(
     private readonly store: StockLocalStore,
@@ -43,16 +43,12 @@ export class OfflineFirstStockRepository implements StockRepository {
   private read(): StockState {
     const metadata = this.store.metadata();
     const now = (this.runtime.now ?? Date.now)();
-    const rows = this.store.rows(this.page * 200, this.windowSize + 1);
+    const rows = this.store.rows(this.page * 200, 200 + 1);
     const quarantined = this.store.count('quarantined');
     return {
       page: this.page,
-      hasMore: rows.length > this.windowSize,
-      items: rows.slice(0, this.windowSize).map((row) => {
-        const pending = row.pending ?? 0,
-          onHand = (row.confirmed ?? 0) + pending;
-        return { itemId: row.itemId, name: row.name, onHand, pending, discrepancy: onHand < 0 };
-      }),
+      hasMore: rows.length > 200,
+      items: rows.slice(0, 200).map(toItem),
       pending: this.store.count('pending'),
       quarantined,
       quarantinedOperations:
@@ -78,13 +74,14 @@ export class OfflineFirstStockRepository implements StockRepository {
   snapshot() {
     return this.current;
   }
-  loadMore() {
-    if (!this.current.hasMore) return;
-    this.windowSize += 200;
-    this.store.changed();
+  observeCatalog(query: string, { pageSize = 50 } = {}) {
+    return createPagedSqlitePager({
+      pageSize,
+      queryWindow: (limit) => this.store.rows(0, limit, query.trim()).map(toItem),
+      subscribeTable: (refresh) => this.subscribe(refresh),
+    });
   }
   setPage(page: number) {
-    this.windowSize = 200;
     this.page = Math.max(0, Math.trunc(page));
     this.store.changed();
   }
@@ -145,4 +142,10 @@ export class OfflineFirstStockRepository implements StockRepository {
     this.unsubscribe();
     this.listeners.clear();
   }
+}
+
+function toItem(row: ReturnType<StockLocalStore['rows']>[number]) {
+  const pending = row.pending ?? 0,
+    onHand = (row.confirmed ?? 0) + pending;
+  return { itemId: row.itemId, name: row.name, onHand, pending, discrepancy: onHand < 0 };
 }

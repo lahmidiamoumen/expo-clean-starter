@@ -10,8 +10,6 @@ it('keeps its subscription stable, exposes action failures and releases listener
       listeners.delete(listener);
     };
   });
-  const setPage = jest.fn();
-  stock.setPage = setPage;
   stock.subscribe = subscribe;
   const state = stock.snapshot();
   stock.snapshot = () => state;
@@ -26,9 +24,8 @@ it('keeps its subscription stable, exposes action failures and releases listener
     await result.current.adjust('item', 1);
   });
   expect(result.current.error).toBe('read-only');
-  result.current.nextPage();
-  result.current.previousPage();
-  expect(setPage).toHaveBeenCalledWith(1);
+  expect(result.current).not.toHaveProperty('nextPage');
+  expect(result.current).not.toHaveProperty('previousPage');
   await unmount();
   expect(listeners.size).toBe(0);
 });

@@ -31,5 +31,9 @@ export const localMigrations = [
   {
     "id": "0007_ambitious_magneto",
     "sql": "ALTER TABLE `outbox` ADD `evidence_attempts` integer DEFAULT 0 NOT NULL;--> statement-breakpoint\nALTER TABLE `outbox` ADD `evidence_retry_at` integer DEFAULT 0 NOT NULL;\n--> statement-breakpoint\nUPDATE `sync_metadata` SET `evidence_expires_at` = NULL;\n"
+  },
+  {
+    "id": "0008_rich_senator_kelly",
+    "sql": "CREATE TABLE `remote_keys` (\n\t`stream_key` text PRIMARY KEY NOT NULL,\n\t`cursor` text,\n\t`exhausted` integer DEFAULT false NOT NULL,\n\t`updated_at` integer NOT NULL\n);\n"
   }
 ] as const;

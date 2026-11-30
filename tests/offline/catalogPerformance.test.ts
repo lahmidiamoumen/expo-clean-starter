@@ -40,17 +40,19 @@ it('expands the local window while preserving already visible items', () => {
   try {
     const insert = fixture.native.prepare('INSERT INTO stock_items VALUES (?, ?, ?, 1)');
     for (let index = 0; index < 500; index += 1) insert.run(tenantId, String(index), String(index));
-    fixture.repository.setPage(0);
-    const first = fixture.repository.snapshot().items;
-    fixture.repository.loadMore();
-    const expanded = fixture.repository.snapshot();
+    const source = fixture.repository.observeCatalog('', { pageSize: 200 });
+    const stop = source.subscribe(() => {});
+    const first = source.getSnapshot().items;
+    source.loadMore();
+    const expanded = source.getSnapshot();
     expect(expanded.items).toHaveLength(400);
     expect(expanded.items.slice(0, 200)).toEqual(first);
-    fixture.repository.loadMore();
-    expect(fixture.repository.snapshot().items).toHaveLength(501);
-    expect(fixture.repository.snapshot().hasMore).toBe(false);
-    fixture.repository.loadMore();
-    expect(fixture.repository.snapshot().items).toHaveLength(501);
+    source.loadMore();
+    expect(source.getSnapshot().items).toHaveLength(501);
+    expect(source.getSnapshot().hasMoreLocal).toBe(false);
+    source.loadMore();
+    expect(source.getSnapshot().items).toHaveLength(501);
+    stop();
   } finally {
     fixture.close();
   }

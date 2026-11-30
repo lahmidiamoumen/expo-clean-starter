@@ -1,3 +1,4 @@
+import { catalogWithBalances } from './catalogWithBalances';
 import { and, eq, sql } from 'drizzle-orm';
 import type { LocalDatabase } from '../../../../shared/data/database/types';
 import { outbox, syncMetadata } from '../../../../shared/data/sync/outbox.schema';
@@ -82,31 +83,22 @@ export class StockLocalStore {
     this.db.update(syncMetadata).set({ blocked: true, status: 'role-downgraded' }).where(this.metadataScope()).run();
     this.changed();
   }
-  private catalogWithBalances() {
-    return this.db
-      .select({
-        itemId: stockItems.itemId,
-        name: stockItems.name,
-        active: stockItems.active,
-        confirmed: stockBalances.confirmed,
-        pending: stockBalances.pending,
-      })
-      .from(stockItems)
-      .leftJoin(
-        stockBalances,
-        and(eq(stockItems.tenantId, stockBalances.tenantId), eq(stockItems.itemId, stockBalances.itemId)),
-      );
-  }
-  rows(offset = 0, limit = 201) {
-    return this.catalogWithBalances()
-      .where(and(eq(stockItems.tenantId, this.tenantId), eq(stockItems.active, true)))
+  rows(offset = 0, limit = 201, query = '') {
+    return catalogWithBalances(this.db)
+      .where(
+        and(
+          eq(stockItems.tenantId, this.tenantId),
+          eq(stockItems.active, true),
+          query ? sql`instr(lower(${stockItems.name}), lower(${query})) = 1` : undefined,
+        ),
+      )
       .orderBy(stockItems.name, stockItems.itemId)
       .limit(limit)
       .offset(offset)
       .all();
   }
   item(itemId: string) {
-    return this.catalogWithBalances()
+    return catalogWithBalances(this.db)
       .where(and(eq(stockItems.tenantId, this.tenantId), eq(stockItems.itemId, itemId)))
       .get();
   }

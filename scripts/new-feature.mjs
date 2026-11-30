@@ -18,11 +18,13 @@ export function ${camel}Policy(text: string) {
   return value.length > 0 && value.length <= 500 ? success(value) : failure('invalid-entry' as const);
 }`],
   [base + '/domain/errors.ts', `export type ${name}Error = 'invalid-entry' | 'read-only' | 'storage-unavailable';`],
-  [base + '/application/ports/' + name + 'Repository.ts', `import type { Result } from '../../../../shared/domain/Result';
+  [base + '/application/ports/' + name + 'Repository.ts', `import type { PagedSubscribable } from '../../../../shared/domain/paging';
+import type { Result } from '../../../../shared/domain/Result';
 import type { ${name}Error } from '../../domain/errors';
 export interface ${name}Item { readonly operationId: string; readonly text: string; readonly pending: boolean }
-export interface ${name}State { readonly items: readonly ${name}Item[]; readonly pending: number; readonly status: string }
+export interface ${name}State { readonly pending: number; readonly status: string }
 export interface ${name}Repository {
+  observeItems(pageSize?: number): PagedSubscribable<${name}Item>;
   snapshot(): ${name}State; subscribe(listener: () => void): () => void;
   append(text: string, operationId: string): Promise<Result<void, ${name}Error>>; close(): void;
 }`],
@@ -44,7 +46,7 @@ export class ${name}LocalStore {
   constructor(readonly db: LocalDatabase, readonly tenantId: string) {}
   initialize(verifiedAt: number) { this.db.insert(syncMetadata).values({ tenantId:this.tenantId,featureId,verifiedAt,lastSeenAt:verifiedAt }).onConflictDoNothing().run(); }
   changed() { for(const listener of this.listeners) listener(); }
-  rows() { return this.db.select().from(${camel}Events).where(eq(${camel}Events.tenantId,this.tenantId)).orderBy(${camel}Events.recordedAt).all(); }
+  rows(limit: number) { return this.db.select().from(${camel}Events).where(eq(${camel}Events.tenantId,this.tenantId)).orderBy(${camel}Events.recordedAt, ${camel}Events.operationId).limit(limit).all(); }
   status() { return this.db.select().from(syncMetadata).where(and(eq(syncMetadata.tenantId,this.tenantId),eq(syncMetadata.featureId,featureId))).get()?.status ?? 'offline'; }
   append(operation: ${event}) { this.db.transaction(tx=>{
     tx.update(syncMetadata).set({enqueueSequence:sql\`${'${syncMetadata.enqueueSequence}'} + 1\`}).where(and(eq(syncMetadata.tenantId,this.tenantId),eq(syncMetadata.featureId,featureId))).run();
@@ -64,7 +66,8 @@ export class InMemory${name}Source implements Remote${name}Source {
   readonly operations:string[]=[];
   push(operation: Parameters<Remote${name}Source['push']>[0]) { if(!this.operations.includes(operation.operationId))this.operations.push(operation.operationId); return Promise.resolve(success(undefined)); }
 }`],
-  [base + '/data/OfflineFirst' + name + 'Repository.ts', `import { failure, success } from '../../../shared/domain/Result';
+  [base + '/data/OfflineFirst' + name + 'Repository.ts', `import { createPagedSqlitePager } from '../../../shared/data/paging/createPagedSqlitePager';
+import { failure, success } from '../../../shared/domain/Result';
 import type { Principal } from '../../tenancy';
 import type { ${name}Repository, ${name}State } from '../application/ports/${name}Repository';
 import type { ${name}LocalStore } from './local/${name}LocalStore';
@@ -74,7 +77,10 @@ export class OfflineFirst${name}Repository implements ${name}Repository {
   constructor(private readonly store:${name}LocalStore,private readonly principal:Principal,private readonly makeId:()=>string,private readonly runtime:{now?:()=>number;requestSync?:()=>void}={}) {
     this.current=this.read();const changed=()=>{this.current=this.read();for(const listener of this.listeners)listener();};store.listeners.add(changed);this.release=()=>store.listeners.delete(changed);
   }
-  private read():${name}State{return{items:this.store.rows().map(row=>({operationId:row.operationId,text:row.text,pending:row.state==='pending'})),pending:this.store.count(),status:this.store.status()};}
+  observeItems(pageSize = 50) {
+    return createPagedSqlitePager({ pageSize, queryWindow: limit => this.store.rows(limit).map(row => ({ operationId: row.operationId, text: row.text, pending: row.state === 'pending' })), subscribeTable: notify => this.subscribe(notify) });
+  }
+  private read():${name}State{return{pending:this.store.count(),status:this.store.status()};}
   snapshot(){return this.current;}
   subscribe(listener:()=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
   append(text: string, operationId: string) {
@@ -145,22 +151,28 @@ export class ${name}SyncEngine {
   async stop() { this.runner.stop(); await this.running; }
 }
 `],
-  [base + '/presentation/use' + name + 'ViewModel.ts', `import { useCallback,useState,useSyncExternalStore } from 'react';
+  [base + '/presentation/use' + name + 'ViewModel.ts', `import { useCallback,useMemo,useState,useSyncExternalStore } from 'react';
 import type { ${name}Repository } from '..';
 import { append${name} } from '../application/use-cases/Append${name}';
 export function use${name}ViewModel(repository:${name}Repository){const subscribe=useCallback((listener:()=>void)=>repository.subscribe(listener),[repository]);
   const snapshot=useCallback(()=>repository.snapshot(),[repository]);const state=useSyncExternalStore(subscribe,snapshot);const[error,setError]=useState('');
-  async function dispatch(intent:{type:'append';text:string;operationId:string}){const result=await append${name}(repository,intent.text,intent.operationId);setError(result.ok?'':result.error);return result.ok;}
-  return{state,error,dispatch};}`],
+  const source = useMemo(() => repository.observeItems(), [repository]);
+  const page = useSyncExternalStore(source.subscribe,source.getSnapshot);
+  async function dispatch(intent:{type:'append';text:string;operationId:string}|{type:'load-more'}|{type:'retry'}){
+    if(intent.type==='load-more'){source.loadMore();return false;}
+    if(intent.type==='retry'){source.retry();return false;}
+    const result=await append${name}(repository,intent.text,intent.operationId);setError(result.ok?'':result.error);return result.ok;}
+  return{state,page,error,dispatch};}`],
   [base + '/presentation/' + name + 'Screen.tsx', `import { randomUUID } from 'expo-crypto';import { useState } from 'react';import { FlatList,Text,TextInput } from 'react-native';
 import type { ${name}Repository } from '..';import { use${name}ViewModel } from './use${name}ViewModel';
 import { Action } from '../../../shared/ui/Action';import { styles } from '../../../shared/ui/styles';
-export function ${name}Screen({repository,leave,switchWorkspace}:{repository:${name}Repository;leave:()=>void;switchWorkspace:()=>void}){const vm=use${name}ViewModel(repository);const[text,setText]=useState('');return <FlatList data={vm.state.items} keyExtractor={item=>item.operationId} keyboardShouldPersistTaps="handled" ListHeaderComponent={<>
+export function ${name}Screen({repository,leave,switchWorkspace}:{repository:${name}Repository;leave:()=>void;switchWorkspace:()=>void}){const vm=use${name}ViewModel(repository);const[text,setText]=useState('');return <FlatList data={vm.page.items} onEndReached={()=>void vm.dispatch({type:'load-more'})} keyExtractor={item=>item.operationId} keyboardShouldPersistTaps="handled" ListHeaderComponent={<>
   <Text style={styles.heading}>${name}</Text><Text style={styles.description}>{vm.state.status} · {vm.state.pending} pending</Text>
   <TextInput accessibilityLabel="Entry" style={styles.input} value={text} onChangeText={setText}/>{vm.error&&<Text style={styles.error}>{vm.error}</Text>}
   <Action label="Add entry" run={()=>{const operationId=randomUUID();void vm.dispatch({type:'append',text,operationId}).then(ok=>{if(ok)setText('');});}}/>
   </>} renderItem={({item})=><Text style={styles.row}>{item.text}{item.pending?' · pending':''}</Text>} ListFooterComponent={<>
-  <Action label="Change workspace" run={switchWorkspace}/><Action label="Sign out" run={leave}/></>} />;}`],
+  {vm.page.source.status === 'error' && <Action label="Retry loading items" run={()=>void vm.dispatch({type:'retry'})}/>}
+  <Action label="Change workspace"  run={switchWorkspace}/><Action label="Sign out" run={leave}/></>} />;}`],
   [base + '/index.ts', `export type { ${name}Repository,${name}State,${name}Item } from './application/ports/${name}Repository';
 export { append${name} } from './application/use-cases/Append${name}';`],
   [base + '/ui.ts', `export { ${name}Screen } from './presentation/${name}Screen';`],
@@ -178,7 +190,17 @@ export const ${camel}Registration:FeatureRegistration={id:'${kebab}',preview:()=
   supabase:()=>null}; // Add a reviewed remote adapter and migration before enabling this feature in Supabase builds.`],
   ['tests/contracts/' + kebab + 'Repository.contract.ts', `import type { ${name}Repository } from '../../${base}';
 export function ${camel}RepositoryContract(open:()=>{repository:${name}Repository;close():void}){describe('${name} repository contract',()=>{let f:ReturnType<typeof open>;beforeEach(()=>{f=open();});afterEach(()=>{f.close();});
-  it('commits before success and notifies observers',async()=>{const seen:number[]=[];const stop=f.repository.subscribe(()=>{seen.push(f.repository.snapshot().pending);});expect((await f.repository.append('entry','operation-1')).ok).toBe(true);stop();expect(f.repository.snapshot().items[0]?.text).toBe('entry');expect(seen).toEqual([1]);});});}`],
+  it('commits before success and notifies observers',async()=>{const seen:number[]=[];const stop=f.repository.subscribe(()=>{seen.push(f.repository.snapshot().pending);});expect((await f.repository.append('entry','operation-1')).ok).toBe(true);stop();const source=f.repository.observeItems(1);
+    const detach=source.subscribe(()=>{});
+    try {
+      await f.repository.append('another','operation-2');
+      expect(source.getSnapshot().items).toHaveLength(1);
+      expect(source.getSnapshot().hasMoreLocal).toBe(true);
+      source.loadMore();
+      expect(source.getSnapshot().items.map(row=>row.text)).toEqual(['entry','another']);
+      expect(source.getSnapshot().hasMoreLocal).toBe(false);
+    } finally { detach(); }
+    expect(seen).toEqual([1]);});});}`],
   ['tests/unit/' + kebab + '.test.ts', `import { ${camel}Policy } from '../../${base}/domain/${name}Policy';
 it('validates the generated feature boundary',()=>{expect(${camel}Policy('  value  ')).toEqual({ok:true,value:'value'});expect(${camel}Policy('')).toEqual({ok:false,error:'invalid-entry'});});`],
   ['tests/offline/' + kebab + '.test.ts', `import { openLocal } from '../support/database';

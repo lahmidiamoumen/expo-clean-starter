@@ -6,6 +6,7 @@ import { Action } from '../../../shared/ui/Action';
 import { styles } from '../../../shared/ui/styles';
 import { EvidenceReviewScreen } from './EvidenceReviewScreen';
 import { StockCatalogList } from './StockCatalogList';
+import { StockPagingFooter } from './StockPagingFooter';
 import { useStockViewModel, type StockIntent } from './useStockViewModel';
 
 interface Props {
@@ -21,29 +22,11 @@ type ScreenMode = 'adjustments' | 'catalog' | 'evidence';
 
 export function StockScreen(props: Props) {
   const [mode, setMode] = useState<ScreenMode>('adjustments');
-  const [adjustmentPage, setAdjustmentPage] = useState(0);
-  if (mode === 'catalog')
-    return (
-      <StockCatalogList
-        stock={props.stock}
-        back={() => {
-          props.stock.setPage(adjustmentPage);
-          setMode('adjustments');
-        }}
-      />
-    );
+  if (mode === 'catalog') return <StockCatalogList stock={props.stock} back={() => setMode('adjustments')} />;
   if (mode === 'evidence' && props.evidenceReview)
     return <EvidenceReviewScreen repository={props.evidenceReview} leave={() => setMode('adjustments')} />;
   return (
-    <StockAdjustments
-      {...props}
-      openCatalog={() => {
-        setAdjustmentPage(props.stock.snapshot().page);
-        props.stock.setPage(0);
-        setMode('catalog');
-      }}
-      openEvidence={() => setMode('evidence')}
-    />
+    <StockAdjustments {...props} openCatalog={() => setMode('catalog')} openEvidence={() => setMode('evidence')} />
   );
 }
 
@@ -57,7 +40,7 @@ function StockAdjustments({
   openCatalog,
   openEvidence,
 }: Props & { openCatalog: () => void; openEvidence: () => void }) {
-  const vm = useStockViewModel(stock);
+  const vm = useStockViewModel(stock, true);
   return (
     <FlatList
       data={vm.state.items}
@@ -86,6 +69,7 @@ function StockAdjustments({
       renderItem={({ item }) => <StockRow item={item} readOnly={vm.state.readOnly} dispatch={vm.dispatch} />}
       ListFooterComponent={
         <>
+          <StockPagingFooter state={vm.listFooter} retry={() => void vm.dispatch({ type: 'retry-list' })} />
           <Action label="Sync now" run={() => void sync()} />
           <Action label="Read-only catalog" run={openCatalog} />
           <QuarantinedOperations operations={vm.state.quarantinedOperations ?? []} dispatch={vm.dispatch} />
