@@ -5,6 +5,7 @@ import { recordStockAdjustment } from '../application/use-cases/RecordStockAdjus
 export type StockIntent =
   | { type: 'adjust'; itemId: string; delta: number; operationId: string }
   | { type: 'dismiss-quarantined'; operationId: string }
+  | { type: 'load-more' }
   | { type: 'next-page' }
   | { type: 'previous-page' };
 
@@ -16,7 +17,7 @@ function reduceFeedback(state: Feedback, action: FeedbackAction): Feedback {
     case 'adjustment-succeeded':
       return { error: '', warning: action.warning };
     case 'adjustment-failed':
-      return { ...state, error: action.error };
+      return { error: action.error, warning: '' };
   }
 }
 
@@ -58,6 +59,9 @@ export function useStockViewModel(repository: StockRepository) {
             });
           return;
         }
+        case 'load-more':
+          repository.loadMore?.();
+          return;
         case 'next-page':
           repository.setPage(state.page + 1);
           return;

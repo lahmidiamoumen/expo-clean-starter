@@ -97,11 +97,11 @@ export class StockLocalStore {
         and(eq(stockItems.tenantId, stockBalances.tenantId), eq(stockItems.itemId, stockBalances.itemId)),
       );
   }
-  rows(offset = 0) {
+  rows(offset = 0, limit = 201) {
     return this.catalogWithBalances()
       .where(and(eq(stockItems.tenantId, this.tenantId), eq(stockItems.active, true)))
       .orderBy(stockItems.name, stockItems.itemId)
-      .limit(201)
+      .limit(limit)
       .offset(offset)
       .all();
   }

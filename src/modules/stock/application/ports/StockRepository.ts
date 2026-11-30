@@ -29,6 +29,7 @@ export interface StockAdjustmentRepository {
   record(itemId: string, delta: number, operationId?: string): Promise<Result<void, StockError>>;
 }
 export interface StockRepository extends StockAdjustmentRepository {
+  loadMore?(): void;
   setPage(page: number): void;
   snapshot(): StockState;
   subscribe(listener: () => void): () => void;

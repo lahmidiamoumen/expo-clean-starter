@@ -24,13 +24,13 @@ export interface ${name}Item { readonly operationId: string; readonly text: stri
 export interface ${name}State { readonly items: readonly ${name}Item[]; readonly pending: number; readonly status: string }
 export interface ${name}Repository {
   snapshot(): ${name}State; subscribe(listener: () => void): () => void;
-  append(text: string): Promise<Result<void, ${name}Error>>; close(): void;
+  append(text: string, operationId: string): Promise<Result<void, ${name}Error>>; close(): void;
 }`],
   [base + '/application/use-cases/Append' + name + '.ts', `import { ${camel}Policy } from '../../domain/${name}Policy';
 import type { ${name}Repository } from '../ports/${name}Repository';
-export async function append${name}(repository: ${name}Repository, text: string) {
+export async function append${name}(repository: ${name}Repository, text: string, operationId: string) {
   const decision = ${camel}Policy(text); if (!decision.ok) return decision;
-  return repository.append(decision.value);
+  return repository.append(decision.value, operationId);
 }`],
   [base + '/data/local/' + name + 'LocalStore.ts', `import { OutboxStore } from '../../../../shared/data/sync/OutboxStore';
 import { and, eq, sql } from 'drizzle-orm';
@@ -77,12 +77,12 @@ export class OfflineFirst${name}Repository implements ${name}Repository {
   private read():${name}State{return{items:this.store.rows().map(row=>({operationId:row.operationId,text:row.text,pending:row.state==='pending'})),pending:this.store.count(),status:this.store.status()};}
   snapshot(){return this.current;}
   subscribe(listener:()=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
-  append(text: string) {
+  append(text: string, operationId: string) {
     if (this.locked) return Promise.resolve(failure('read-only' as const));
     try {
       this.store.append({
         tenantId: this.principal.tenantId, actorId: this.principal.userId,
-        operationId: this.makeId(), text, recordedAt: (this.runtime.now ?? Date.now)(),
+        operationId, text, recordedAt: (this.runtime.now ?? Date.now)(),
       });
     } catch {
       return Promise.resolve(failure('storage-unavailable' as const));
@@ -150,15 +150,15 @@ import type { ${name}Repository } from '..';
 import { append${name} } from '../application/use-cases/Append${name}';
 export function use${name}ViewModel(repository:${name}Repository){const subscribe=useCallback((listener:()=>void)=>repository.subscribe(listener),[repository]);
   const snapshot=useCallback(()=>repository.snapshot(),[repository]);const state=useSyncExternalStore(subscribe,snapshot);const[error,setError]=useState('');
-  async function append(text:string){const result=await append${name}(repository,text);setError(result.ok?'':result.error);return result.ok;}
-  return{state,error,append};}`],
-  [base + '/presentation/' + name + 'Screen.tsx', `import { useState } from 'react';import { FlatList,Text,TextInput } from 'react-native';
+  async function dispatch(intent:{type:'append';text:string;operationId:string}){const result=await append${name}(repository,intent.text,intent.operationId);setError(result.ok?'':result.error);return result.ok;}
+  return{state,error,dispatch};}`],
+  [base + '/presentation/' + name + 'Screen.tsx', `import { randomUUID } from 'expo-crypto';import { useState } from 'react';import { FlatList,Text,TextInput } from 'react-native';
 import type { ${name}Repository } from '..';import { use${name}ViewModel } from './use${name}ViewModel';
 import { Action } from '../../../shared/ui/Action';import { styles } from '../../../shared/ui/styles';
 export function ${name}Screen({repository,leave,switchWorkspace}:{repository:${name}Repository;leave:()=>void;switchWorkspace:()=>void}){const vm=use${name}ViewModel(repository);const[text,setText]=useState('');return <FlatList data={vm.state.items} keyExtractor={item=>item.operationId} keyboardShouldPersistTaps="handled" ListHeaderComponent={<>
   <Text style={styles.heading}>${name}</Text><Text style={styles.description}>{vm.state.status} · {vm.state.pending} pending</Text>
   <TextInput accessibilityLabel="Entry" style={styles.input} value={text} onChangeText={setText}/>{vm.error&&<Text style={styles.error}>{vm.error}</Text>}
-  <Action label="Add entry" run={()=>{void vm.append(text).then(ok=>{if(ok)setText('');});}}/>
+  <Action label="Add entry" run={()=>{const operationId=randomUUID();void vm.dispatch({type:'append',text,operationId}).then(ok=>{if(ok)setText('');});}}/>
   </>} renderItem={({item})=><Text style={styles.row}>{item.text}{item.pending?' · pending':''}</Text>} ListFooterComponent={<>
   <Action label="Change workspace" run={switchWorkspace}/><Action label="Sign out" run={leave}/></>} />;}`],
   [base + '/index.ts', `export type { ${name}Repository,${name}State,${name}Item } from './application/ports/${name}Repository';
@@ -178,7 +178,7 @@ export const ${camel}Registration:FeatureRegistration={id:'${kebab}',preview:()=
   supabase:()=>null}; // Add a reviewed remote adapter and migration before enabling this feature in Supabase builds.`],
   ['tests/contracts/' + kebab + 'Repository.contract.ts', `import type { ${name}Repository } from '../../${base}';
 export function ${camel}RepositoryContract(open:()=>{repository:${name}Repository;close():void}){describe('${name} repository contract',()=>{let f:ReturnType<typeof open>;beforeEach(()=>{f=open();});afterEach(()=>{f.close();});
-  it('commits before success and notifies observers',async()=>{const seen:number[]=[];const stop=f.repository.subscribe(()=>{seen.push(f.repository.snapshot().pending);});expect((await f.repository.append('entry')).ok).toBe(true);stop();expect(f.repository.snapshot().items[0]?.text).toBe('entry');expect(seen).toEqual([1]);});});}`],
+  it('commits before success and notifies observers',async()=>{const seen:number[]=[];const stop=f.repository.subscribe(()=>{seen.push(f.repository.snapshot().pending);});expect((await f.repository.append('entry','operation-1')).ok).toBe(true);stop();expect(f.repository.snapshot().items[0]?.text).toBe('entry');expect(seen).toEqual([1]);});});}`],
   ['tests/unit/' + kebab + '.test.ts', `import { ${camel}Policy } from '../../${base}/domain/${name}Policy';
 it('validates the generated feature boundary',()=>{expect(${camel}Policy('  value  ')).toEqual({ok:true,value:'value'});expect(${camel}Policy('')).toEqual({ok:false,error:'invalid-entry'});});`],
   ['tests/offline/' + kebab + '.test.ts', `import { openLocal } from '../support/database';
@@ -192,7 +192,7 @@ ${camel}RepositoryContract(()=>{const local=openLocal();const store=new ${name}L
   const repository=new OfflineFirst${name}Repository(store,principal,()=>crypto.randomUUID());return{repository,close(){repository.close();local.close();}};});
 it('replays pending operations through the swappable remote source',async()=>{const local=openLocal();const store=new ${name}LocalStore(local.database,principal.tenantId);store.initialize(Date.now());
   const repository=new OfflineFirst${name}Repository(store,principal,()=>crypto.randomUUID());const source=new InMemory${name}Source();const engine=new ${name}SyncEngine(store,source);
-  await repository.append('entry');await engine.synchronize();expect(source.operations).toHaveLength(1);expect(repository.snapshot().pending).toBe(0);
+  await repository.append('entry','operation-1');await engine.synchronize();expect(source.operations).toHaveLength(1);expect(repository.snapshot().pending).toBe(0);
   repository.close();await engine.stop();local.close();});`],
 ]);
 const registry = 'src/composition-root/featureRegistry.generated.ts';

@@ -21,11 +21,29 @@ type ScreenMode = 'adjustments' | 'catalog' | 'evidence';
 
 export function StockScreen(props: Props) {
   const [mode, setMode] = useState<ScreenMode>('adjustments');
-  if (mode === 'catalog') return <StockCatalogList stock={props.stock} back={() => setMode('adjustments')} />;
+  const [adjustmentPage, setAdjustmentPage] = useState(0);
+  if (mode === 'catalog')
+    return (
+      <StockCatalogList
+        stock={props.stock}
+        back={() => {
+          props.stock.setPage(adjustmentPage);
+          setMode('adjustments');
+        }}
+      />
+    );
   if (mode === 'evidence' && props.evidenceReview)
     return <EvidenceReviewScreen repository={props.evidenceReview} leave={() => setMode('adjustments')} />;
   return (
-    <StockAdjustments {...props} openCatalog={() => setMode('catalog')} openEvidence={() => setMode('evidence')} />
+    <StockAdjustments
+      {...props}
+      openCatalog={() => {
+        setAdjustmentPage(props.stock.snapshot().page);
+        props.stock.setPage(0);
+        setMode('catalog');
+      }}
+      openEvidence={() => setMode('evidence')}
+    />
   );
 }
 
@@ -43,6 +61,8 @@ function StockAdjustments({
   return (
     <FlatList
       data={vm.state.items}
+      onEndReached={() => void vm.dispatch({ type: 'load-more' })}
+      onEndReachedThreshold={0.5}
       keyExtractor={(item) => item.itemId}
       ListHeaderComponent={
         <>
@@ -66,10 +86,6 @@ function StockAdjustments({
       renderItem={({ item }) => <StockRow item={item} readOnly={vm.state.readOnly} dispatch={vm.dispatch} />}
       ListFooterComponent={
         <>
-          {vm.state.page > 0 && (
-            <Action label="Previous page" run={() => void vm.dispatch({ type: 'previous-page' })} />
-          )}
-          {vm.state.hasMore && <Action label="Next page" run={() => void vm.dispatch({ type: 'next-page' })} />}
           <Action label="Sync now" run={() => void sync()} />
           <Action label="Read-only catalog" run={openCatalog} />
           <QuarantinedOperations operations={vm.state.quarantinedOperations ?? []} dispatch={vm.dispatch} />

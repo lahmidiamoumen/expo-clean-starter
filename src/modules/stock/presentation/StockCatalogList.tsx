@@ -11,6 +11,8 @@ export function StockCatalogList({ stock, back }: { stock: StockRepository; back
   return (
     <FlatList
       data={state.items}
+      onEndReached={() => stock.loadMore?.()}
+      onEndReachedThreshold={0.5}
       keyExtractor={(item) => item.itemId}
       ListHeaderComponent={
         <>
@@ -23,7 +25,11 @@ export function StockCatalogList({ stock, back }: { stock: StockRepository; back
           {item.name} · {item.onHand} on hand
         </Text>
       )}
-      ListFooterComponent={<Action label="Back to adjustments" run={back} />}
+      ListFooterComponent={
+        <>
+          <Action label="Back to adjustments" run={back} />
+        </>
+      }
     />
   );
 }
