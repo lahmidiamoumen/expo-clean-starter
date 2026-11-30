@@ -1,4 +1,20 @@
 import { itemId, stockFixture, tenantId } from '../support/stock';
+import { StockSyncEngine } from '../../src/modules/stock/data/sync/StockSyncEngine';
+
+it('drains more than one outbox batch on a single sync', async () => {
+  const fixture = stockFixture();
+  try {
+    for (let index = 0; index < 51; index += 1) {
+      const operationId = `50000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+      expect((await fixture.repository.record(itemId, 1, operationId)).ok).toBe(true);
+    }
+    const engine = new StockSyncEngine(fixture.store, fixture.source);
+    expect(await engine.synchronize()).toBe('idle');
+    expect(fixture.repository.snapshot().pending).toBe(0);
+  } finally {
+    fixture.close();
+  }
+});
 
 it('deduplicates a repeated tenant-scoped operation ID without double-counting stock', async () => {
   const fixture = stockFixture();

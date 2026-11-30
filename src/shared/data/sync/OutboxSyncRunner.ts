@@ -85,13 +85,15 @@ export class OutboxSyncRunner {
   }
 
   async drain<T extends Operation, Receipt>(handler: OutboxUploadHandler<T, Receipt>): Promise<OutboxRunResult<T>> {
-    const pending = this.outboxStore.pending(handler.kind, handler.decode);
-    for (const operation of pending) {
-      if (this.shouldStop(handler)) return { type: 'stopped' };
-      const decision = await handler.upload(operation);
-      if (this.shouldStop(handler)) return { type: 'stopped' };
-      const result = this.applyDecision(handler, operation, decision);
-      if (result) return result;
+    while (this.outboxStore.count(handler.kind, 'pending') > 0) {
+      const pending = this.outboxStore.pending(handler.kind, handler.decode);
+      for (const operation of pending) {
+        if (this.shouldStop(handler)) return { type: 'stopped' };
+        const decision = await handler.upload(operation);
+        if (this.shouldStop(handler)) return { type: 'stopped' };
+        const result = this.applyDecision(handler, operation, decision);
+        if (result) return result;
+      }
     }
     return this.shouldStop(handler) ? { type: 'stopped' } : { type: 'drained' };
   }
