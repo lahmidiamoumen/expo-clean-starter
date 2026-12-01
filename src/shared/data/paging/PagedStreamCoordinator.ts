@@ -1,14 +1,16 @@
-import type { RemoteMediator, RemotePageResult } from '../../domain/paging';
+import type { RemoteInitializeAction, RemoteLoadType, RemoteMediator, RemotePageResult } from './RemoteMediator';
 
 interface StreamEntry {
   readonly mediator: RemoteMediator;
   consumers: number;
   controller?: AbortController;
+  requestType?: RemoteLoadType;
   request?: Promise<RemotePageResult>;
 }
 
 export interface PagedStreamLease {
-  loadNextPage(): Promise<RemotePageResult>;
+  initialize(): RemoteInitializeAction;
+  load(type: RemoteLoadType): Promise<RemotePageResult>;
   release(): void;
 }
 
@@ -40,9 +42,13 @@ export class PagedStreamCoordinator {
   private createLease(streamKey: string, entry: StreamEntry): PagedStreamLease {
     let released = false;
     return {
-      loadNextPage: () => {
+      initialize: () => {
+        if (released) throw abortError();
+        return entry.mediator.initialize();
+      },
+      load: (type) => {
         if (released) return Promise.reject(abortError());
-        return this.loadNextPage(entry);
+        return this.load(entry, type);
       },
       release: () => {
         if (released) return;
@@ -55,13 +61,21 @@ export class PagedStreamCoordinator {
     };
   }
 
-  private loadNextPage(entry: StreamEntry): Promise<RemotePageResult> {
-    if (entry.request) return entry.request;
+  private load(entry: StreamEntry, type: RemoteLoadType): Promise<RemotePageResult> {
+    if (entry.consumers === 0) return Promise.reject(abortError());
+    if (entry.request) {
+      if (entry.requestType === type) return entry.request;
+      if (type === 'refresh') entry.controller?.abort();
+      return entry.request.then(
+        () => this.load(entry, type),
+        (error: unknown) => (type === 'refresh' ? this.load(entry, type) : Promise.reject(toError(error))),
+      );
+    }
     const controller = new AbortController();
     entry.controller = controller;
     let remoteRequest: Promise<RemotePageResult>;
     try {
-      remoteRequest = entry.mediator.loadNextPage(controller.signal);
+      remoteRequest = entry.mediator.load(type, controller.signal);
     } catch (error) {
       remoteRequest = Promise.reject(toError(error));
     }
@@ -81,10 +95,12 @@ export class PagedStreamCoordinator {
         },
       );
     });
+    entry.requestType = type;
     entry.request = request;
     const clearRequest = () => {
       if (entry.request !== request) return;
       entry.request = undefined;
+      entry.requestType = undefined;
       entry.controller = undefined;
     };
     void request.then(clearRequest, clearRequest);

@@ -16,12 +16,7 @@ it('opens a full 200-item page without mounting all of its controls', async () =
   }));
   const state = { ...stock.snapshot(), items };
   stock.snapshot = () => state;
-  const page = {
-    items,
-    hasMoreLocal: false,
-    source: { status: 'idle' as const },
-    mediator: { status: 'complete' as const },
-  };
+  const page = { items, hasMore: false, error: null };
   stock.observeCatalog = () => ({
     getSnapshot: () => page,
     subscribe: () => () => {},

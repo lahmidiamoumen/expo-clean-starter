@@ -6,7 +6,7 @@ import { styles } from '../../../shared/ui/styles';
 import { StockPagingFooter } from './StockPagingFooter';
 
 export function StockCatalogList({ stock, back }: { stock: StockRepository; back: () => void }) {
-  const { state, dispatch, listFooter } = useStockViewModel(stock, true);
+  const { state, dispatch, listFooter } = useStockViewModel(stock);
   return (
     <FlatList
       testID="catalog-list"

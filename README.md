@@ -38,7 +38,7 @@ Expo Go lacks SQLCipher. Production release export is native-only (Android and i
 web development shell deliberately refuses to open an encrypted offline workspace and is not a
 supported production target.
 
-Development preview requires both EXPO_PUBLIC_BACKEND=preview and __DEV__. Choose Open preview,
+Development preview requires both EXPO_PUBLIC_BACKEND=preview and **DEV**. Choose Open preview,
 select Example workspace, and open Inventory example. Preview uses the same SQLite repository
 and a fake remote scoped to that application process. Supabase mode persists and reopens the
 same encrypted database across process restarts.
@@ -113,6 +113,15 @@ be established reliably from its wall clock. Server authorization always checks 
 
 The catalog UI pages through active items, while write validation looks up the requested item
 independently of the visible page. Archived items are excluded from the action list.
+The shared windowed-list contract reads only from the local database. Its query window grows as the
+user scrolls, so query work grows with scroll depth; this is the current limit for very large local
+lists. The optional `RemoteMediator`, stream coordinator and keys store support on-demand server
+paging; they are not injected into every feature context. Migration 0008 created `remote_keys`, which
+remains in the schema because applied migration history is immutable. A mediator refreshes stale
+streams and commits rows with their cursor atomically. Each store invalidation still runs one local
+list query, even when it only changes sync status; snapshot equality prevents a no-op re-render but
+not that query. The initial snapshot is empty until the first subscription query completes, and a
+visible first-frame flash has not been checked on a device.
 
 Sync starts on workspace entry, reconnect, foreground and a jittered five-minute foreground safety poll.
 A manual Sync now action is also available. Each pass handles a bounded batch. The scheduler lives
@@ -216,8 +225,12 @@ The supported behaviors are append-only and server-owned.
 ```ts
 import { defineEntity } from '../tooling/entity';
 export default defineEntity({
-  name: 'ReferenceNote', module: 'notes', table: 'reference_notes',
-  exportName: 'referenceNotes', behavior: 'server-owned', idField: 'id',
+  name: 'ReferenceNote',
+  module: 'notes',
+  table: 'reference_notes',
+  exportName: 'referenceNotes',
+  behavior: 'server-owned',
+  idField: 'id',
   fields: { id: { type: 'uuid' }, text: { type: 'string' } },
 });
 ```

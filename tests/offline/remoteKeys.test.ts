@@ -38,3 +38,23 @@ it('rolls back the row and remote key together when a page commit fails', () => 
     fixture.close();
   }
 });
+
+it('clears tenant remote keys when revocation retains the database for evidence', () => {
+  const fixture = stockFixture();
+  try {
+    const keys = createRemoteKeysStore(fixture.database);
+    const ownStream = tenantId + ':catalog:all';
+    const otherStream = 'another-tenant:catalog:all';
+    fixture.database.transaction((transaction) => {
+      keys.writeInTransaction(transaction, ownStream, { cursor: 'own', exhausted: true, updatedAt: 123 });
+      keys.writeInTransaction(transaction, otherStream, { cursor: 'other', exhausted: true, updatedAt: 456 });
+    });
+
+    fixture.store.blockActor(undefined, 789);
+
+    expect(keys.read(ownStream)).toBeUndefined();
+    expect(keys.read(otherStream)).toEqual({ cursor: 'other', exhausted: true, updatedAt: 456 });
+  } finally {
+    fixture.close();
+  }
+});

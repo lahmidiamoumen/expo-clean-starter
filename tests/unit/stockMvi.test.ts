@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { StockScreen } from '../../src/modules/stock/ui';
 import { workspaceFixture } from '../support/workspace';
-import type { PagedSnapshot } from '../../src/shared/domain/paging';
+import type { WindowedListSnapshot } from '../../src/shared/domain/paging';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => '40000000-0000-4000-8000-000000000001' }));
 
@@ -22,12 +22,7 @@ it('dispatches one adjustment intent with a tap-scoped operation ID', async () =
     status: 'offline',
   };
   stock.snapshot = () => state;
-  const pagingSnapshot = {
-    items: state.items,
-    hasMoreLocal: false,
-    source: { status: 'idle' as const },
-    mediator: { status: 'complete' as const },
-  };
+  const pagingSnapshot = { items: state.items, hasMore: false, error: null };
   stock.observeCatalog = () => ({
     getSnapshot: () => pagingSnapshot,
     subscribe: () => () => {},
@@ -68,12 +63,7 @@ it('shows a local catalog list without exposing write controls', async () => {
     status: 'offline',
   };
   stock.snapshot = () => state;
-  const pagingSnapshot = {
-    items: state.items,
-    hasMoreLocal: false,
-    source: { status: 'idle' as const },
-    mediator: { status: 'complete' as const },
-  };
+  const pagingSnapshot = { items: state.items, hasMore: false, error: null };
   stock.observeCatalog = () => ({
     getSnapshot: () => pagingSnapshot,
     subscribe: () => () => {},
@@ -98,12 +88,7 @@ it('shows a local catalog list without exposing write controls', async () => {
 it('loads the next local item when the catalog reaches the scroll boundary', async () => {
   const { stock } = workspaceFixture();
   const row = { itemId: 'first', name: 'First', onHand: 1, pending: 0, discrepancy: false };
-  let page = {
-    items: [row],
-    hasMoreLocal: true,
-    source: { status: 'idle' as const },
-    mediator: { status: 'complete' as const },
-  };
+  let page = { items: [row], hasMore: true, error: null };
   let changed = () => {};
   stock.observeCatalog = () => ({
     getSnapshot: () => page,
@@ -114,7 +99,7 @@ it('loads the next local item when the catalog reaches the scroll boundary', asy
       };
     },
     loadMore: () => {
-      page = { ...page, hasMoreLocal: false, items: [row, { ...row, itemId: 'last', name: 'Last' }] };
+      page = { ...page, hasMore: false, items: [row, { ...row, itemId: 'last', name: 'Last' }] };
       changed();
     },
     retry: jest.fn(),
@@ -134,14 +119,9 @@ it('loads the next local item when the catalog reaches the scroll boundary', asy
   expect(screen.getByText('Last · 1 on hand')).toBeTruthy();
 });
 
-it('projects mediator loading and retryable failures into the list footer', async () => {
+it('projects local read failures into the list footer and retries', async () => {
   const { stock } = workspaceFixture();
-  let page: PagedSnapshot<never> = {
-    items: [],
-    hasMoreLocal: false,
-    source: { status: 'idle' as const },
-    mediator: { status: 'loading' as const },
-  };
+  let page: WindowedListSnapshot<never> = { items: [], hasMore: false, error: null };
   let notify = () => {};
   const retry = jest.fn();
   stock.observeCatalog = () => ({
@@ -164,14 +144,12 @@ it('projects mediator loading and retryable failures into the list footer', asyn
       switchWorkspace: jest.fn(),
     }),
   );
-  expect(screen.getByText('Loading more items…')).toBeTruthy();
-
-  page = { ...page, mediator: { status: 'error', error: { kind: 'offline', retryable: true, message: 'Offline.' } } };
+  page = { ...page, error: { kind: 'storage', retryable: true, message: 'Storage busy.' } };
   await act(async () => {
     await Promise.resolve();
     notify();
   });
-  expect(screen.getByRole('alert')).toHaveTextContent('Offline.');
+  expect(screen.getByRole('alert')).toHaveTextContent('Storage busy.');
   await fireEvent.press(screen.getByRole('button', { name: 'Retry loading items' }));
   expect(retry).toHaveBeenCalledTimes(1);
 });

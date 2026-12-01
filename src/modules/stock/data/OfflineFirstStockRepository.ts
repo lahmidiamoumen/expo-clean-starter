@@ -1,9 +1,9 @@
-import { createPagedSqlitePager } from '../../../shared/data/paging/createPagedSqlitePager';
+import { createWindowedList } from '../../../shared/data/paging/createWindowedList';
 import { failure, success } from '../../../shared/domain/Result';
 import type { Principal } from '../../tenancy';
 import { offlineAccess } from '../../tenancy';
 import { adjustmentSchema } from './local/stock.mapper';
-import type { StockRepository, StockState } from '../application/ports/StockRepository';
+import type { StockItemView, StockRepository, StockState } from '../application/ports/StockRepository';
 import type { StockLocalStore } from './local/StockLocalStore';
 import { reportError } from '../../../shared/data/reportError';
 
@@ -11,6 +11,8 @@ export class OfflineFirstStockRepository implements StockRepository {
   private current: StockState;
   private locked = false;
   private page = 0;
+  private activeCatalogLists = 0;
+  private readonly catalogUnsubscribers = new Set<() => void>();
   private readonly unsubscribe: () => void;
   constructor(
     private readonly store: StockLocalStore,
@@ -21,7 +23,7 @@ export class OfflineFirstStockRepository implements StockRepository {
     if (store.tenantId !== principal.tenantId) throw new Error('Wrong tenant binding.');
     this.current = this.read();
     const changed = () => {
-      this.current = this.read();
+      this.current = this.activeCatalogLists === 0 ? this.read() : this.read(this.current.items);
       for (const listener of this.listeners) listener();
     };
     store.listeners.add(changed);
@@ -40,15 +42,16 @@ export class OfflineFirstStockRepository implements StockRepository {
       metadata.status.startsWith('revoked')
     );
   }
-  private read(): StockState {
+  private read(items?: readonly StockState['items'][number][]): StockState {
     const metadata = this.store.metadata();
     const now = (this.runtime.now ?? Date.now)();
-    const rows = this.store.rows(this.page * 200, 200 + 1);
+    const rows = items === undefined ? this.store.rows(this.page * 200, 200 + 1) : undefined;
+    const catalogItems = items ?? rows?.slice(0, 200).map(toItem) ?? [];
     const quarantined = this.store.count('quarantined');
     return {
       page: this.page,
-      hasMore: rows.length > 200,
-      items: rows.slice(0, 200).map(toItem),
+      hasMore: rows ? rows.length > 200 : this.current.hasMore,
+      items: catalogItems,
       pending: this.store.count('pending'),
       quarantined,
       quarantinedOperations:
@@ -75,10 +78,21 @@ export class OfflineFirstStockRepository implements StockRepository {
     return this.current;
   }
   observeCatalog(query: string, { pageSize = 50 } = {}) {
-    return createPagedSqlitePager({
+    return createWindowedList<StockItemView>({
       pageSize,
+      getKey: (item) => item.itemId,
       queryWindow: (limit) => this.store.rows(0, limit, query.trim()).map(toItem),
-      subscribeTable: (refresh) => this.subscribe(refresh),
+      subscribeTable: (refresh) => {
+        this.activeCatalogLists += 1;
+        this.store.listeners.add(refresh);
+        const unsubscribe = () => {
+          this.store.listeners.delete(refresh);
+          this.catalogUnsubscribers.delete(unsubscribe);
+          this.activeCatalogLists -= 1;
+        };
+        this.catalogUnsubscribers.add(unsubscribe);
+        return unsubscribe;
+      },
     });
   }
   setPage(page: number) {
@@ -138,6 +152,7 @@ export class OfflineFirstStockRepository implements StockRepository {
   }
   close() {
     this.locked = true;
+    for (const unsubscribe of this.catalogUnsubscribers) unsubscribe();
     this.current = { ...this.current, readOnly: true };
     this.unsubscribe();
     this.listeners.clear();

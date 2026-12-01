@@ -29,26 +29,49 @@ it('retains rows across storage failures and releases its single subscription', 
   const f = stockFixture();
   try {
     const source = f.repository.observeCatalog('');
-    const watch = jest.spyOn(f.repository, 'subscribe');
+    const listenersBefore = f.store.listeners.size;
     const first = source.subscribe(jest.fn());
     const second = source.subscribe(jest.fn());
-    expect(watch).toHaveBeenCalledTimes(1);
+    expect(f.store.listeners.size).toBe(listenersBefore + 1);
     const items = source.getSnapshot().items;
     const read = jest.spyOn(f.store, 'rows');
     read.mockImplementationOnce(() => {
       throw new Error('read failed');
     });
-    // Refresh the source through its subscribed change callback.
-    watch.mock.calls[0]?.[0]();
-    expect(source.getSnapshot()).toMatchObject({ items, source: { status: 'error', error: { kind: 'storage' } } });
+    f.store.changed();
+    expect(source.getSnapshot()).toMatchObject({ items, error: { kind: 'storage' } });
     source.retry();
-    expect(source.getSnapshot().source).toEqual({ status: 'idle' });
+    expect(source.getSnapshot().error).toBeNull();
     first();
     second();
     read.mockClear();
     source.retry();
     source.loadMore();
     expect(read).not.toHaveBeenCalled();
+    expect(f.store.listeners.size).toBe(listenersBefore);
+  } finally {
+    f.close();
+  }
+});
+
+it('uses one catalog query per invalidation and does not publish an unchanged snapshot', () => {
+  const f = stockFixture();
+  try {
+    const source = f.repository.observeCatalog('');
+    let notifications = 0;
+    const stop = source.subscribe(() => {
+      notifications += 1;
+    });
+    const snapshot = source.getSnapshot();
+    const attachedNotifications = notifications;
+    const rows = jest.spyOn(f.store, 'rows');
+
+    f.store.changed();
+
+    expect(rows).toHaveBeenCalledTimes(1);
+    expect(source.getSnapshot()).toBe(snapshot);
+    expect(notifications).toBe(attachedNotifications);
+    stop();
   } finally {
     f.close();
   }

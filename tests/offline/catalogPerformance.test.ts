@@ -49,7 +49,7 @@ it('expands the local window while preserving already visible items', () => {
     expect(expanded.items.slice(0, 200)).toEqual(first);
     source.loadMore();
     expect(source.getSnapshot().items).toHaveLength(501);
-    expect(source.getSnapshot().hasMoreLocal).toBe(false);
+    expect(source.getSnapshot().hasMore).toBe(false);
     source.loadMore();
     expect(source.getSnapshot().items).toHaveLength(501);
     stop();

@@ -40,7 +40,7 @@ function StockAdjustments({
   openCatalog,
   openEvidence,
 }: Props & { openCatalog: () => void; openEvidence: () => void }) {
-  const vm = useStockViewModel(stock, true);
+  const vm = useStockViewModel(stock);
   return (
     <FlatList
       data={vm.state.items}

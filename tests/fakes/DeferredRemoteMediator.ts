@@ -1,30 +1,34 @@
-import type { RemoteMediator, RemotePageResult } from '../../src/shared/domain/paging';
+import type {
+  RemoteInitializeAction,
+  RemoteLoadType,
+  RemoteMediator,
+  RemotePageResult,
+} from '../../src/shared/data/paging/RemoteMediator';
 
 export class DeferredRemoteMediator implements RemoteMediator {
   calls = 0;
-  signal: AbortSignal | undefined;
   exhausted = false;
+  loadTypes: RemoteLoadType[] = [];
+  signal: AbortSignal | undefined;
   private resolvePage: ((result: RemotePageResult) => void) | undefined;
   private rejectPage: ((error: Error) => void) | undefined;
 
-  constructor(private readonly onCommit: () => void = () => {}) {}
-
-  isExhausted() {
-    return this.exhausted;
+  initialize(): RemoteInitializeAction {
+    return this.exhausted ? 'skip' : 'refresh';
   }
 
-  loadNextPage(signal: AbortSignal) {
+  load(type: RemoteLoadType, signal: AbortSignal) {
     this.calls += 1;
+    this.loadTypes.push(type);
     this.signal = signal;
     return new Promise<RemotePageResult>((resolve, reject) => {
       this.resolvePage = resolve;
       this.rejectPage = reject;
+      signal.addEventListener('abort', () => reject(new Error('Aborted')), { once: true });
     });
   }
 
   resolve(result: RemotePageResult) {
-    this.onCommit();
-    this.exhausted = result.endOfPaginationReached;
     this.resolvePage?.(result);
     this.resolvePage = undefined;
     this.rejectPage = undefined;

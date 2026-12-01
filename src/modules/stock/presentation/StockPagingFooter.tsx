@@ -3,7 +3,6 @@ import { Action } from '../../../shared/ui/Action';
 import type { ListFooterState } from './useStockViewModel';
 
 export function StockPagingFooter({ state, retry }: { state: ListFooterState; retry: () => void }) {
-  if (state.kind === 'loading') return <Text accessibilityRole="progressbar">Loading more items…</Text>;
   if (state.kind === 'error') {
     return (
       <>

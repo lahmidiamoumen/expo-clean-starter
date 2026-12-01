@@ -10,6 +10,8 @@ Start with the behavior you need.
 
 The shared `OutboxSyncRunner` owns ordered upload draining, retry/rejection handling and outbox completion. `applySyncPage` commits feature changes and the cursor in one transaction. Feature handlers supply decoding, remote upload, and local accepted/rejected updates. The stock sync adapter keeps stock-specific authorization, evidence and snapshot rules.
 
+Growing local lists can use the shared `WindowedList` contract backed by a feature repository query. It reads local data and does not fetch remote pages. `RemoteMediator`, `RemoteKeysStore` and `PagedStreamCoordinator` are separate optional data tools; a feature factory wires them only into the feature that needs server paging.
+
 The generated slice is intentionally usable only in preview. Before enabling it in a Supabase or custom backend build:
 
 1. Define real domain invariants and error mapping.

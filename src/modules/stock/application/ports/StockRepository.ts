@@ -1,4 +1,4 @@
-import type { PagedSubscribable } from '../../../../shared/domain/paging';
+import type { WindowedList } from '../../../../shared/domain/paging';
 import type { Result } from '../../../../shared/domain/Result';
 import type { StockError } from '../../domain/errors';
 export interface StockItemView {
@@ -30,7 +30,7 @@ export interface StockAdjustmentRepository {
   record(itemId: string, delta: number, operationId?: string): Promise<Result<void, StockError>>;
 }
 export interface StockRepository extends StockAdjustmentRepository {
-  observeCatalog?(query: string, options?: { pageSize?: number }): PagedSubscribable<StockItemView>;
+  observeCatalog?(query: string, options?: { pageSize?: number }): WindowedList<StockItemView>;
   setPage(page: number): void;
   snapshot(): StockState;
   subscribe(listener: () => void): () => void;

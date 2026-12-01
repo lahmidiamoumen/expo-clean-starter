@@ -1,3 +1,4 @@
+﻿import { eq } from 'drizzle-orm';
 import { stockItems } from '../../src/modules/stock/data/local/CatalogItem.schema.generated';
 import { createRemoteKeysStore } from '../../src/shared/data/paging/RemoteKeysStore';
 import { createTransactionalRemoteMediator } from '../../src/shared/data/paging/createTransactionalRemoteMediator';
@@ -16,7 +17,11 @@ it('loads the persisted cursor and commits rows with each cursor in one transact
     }>(
       { database: fixture.database, remoteKeys, now: () => 789 },
       {
-        streamKey: 'tenant-a:catalog:all',
+        tenantId,
+        streamKey: tenantId + ':catalog:all',
+        clearRowsInTransaction(transaction) {
+          transaction.delete(stockItems).where(eq(stockItems.tenantId, tenantId)).run();
+        },
         fetchPage(cursor) {
           cursors.push(cursor);
           return Promise.resolve(
@@ -39,16 +44,23 @@ it('loads the persisted cursor and commits rows with each cursor in one transact
       },
     );
 
-    expect(await mediator.loadNextPage(new AbortController().signal)).toEqual({
+    expect(await mediator.load('refresh', new AbortController().signal)).toEqual({
       endOfPaginationReached: false,
       cursorProgressed: true,
     });
-    expect(remoteKeys.read('tenant-a:catalog:all')).toEqual({ cursor: 'remote-1', exhausted: false, updatedAt: 789 });
-    expect(await mediator.loadNextPage(new AbortController().signal)).toEqual({
+    expect(remoteKeys.read(tenantId + ':catalog:all')).toEqual({
+      cursor: 'remote-1',
+      exhausted: false,
+      updatedAt: 789,
+    });
+    expect(await mediator.load('append', new AbortController().signal)).toEqual({
       endOfPaginationReached: true,
       cursorProgressed: true,
     });
-    expect(mediator.isExhausted()).toBe(true);
+    expect(await mediator.load('append', new AbortController().signal)).toEqual({
+      endOfPaginationReached: true,
+      cursorProgressed: false,
+    });
     expect(cursors).toEqual([null, 'remote-1']);
     expect(fixture.native.prepare('SELECT item_id FROM stock_items WHERE item_id LIKE ?').all('remote-%')).toHaveLength(
       2,
@@ -70,7 +82,11 @@ it('rolls back downloaded rows and keys together when a page write fails', async
     }>(
       { database: fixture.database, remoteKeys },
       {
-        streamKey: 'tenant-a:catalog:all',
+        tenantId,
+        streamKey: tenantId + ':catalog:all',
+        clearRowsInTransaction(transaction) {
+          transaction.delete(stockItems).where(eq(stockItems.tenantId, tenantId)).run();
+        },
         fetchPage() {
           return Promise.resolve({
             items: [{ tenantId, itemId: 'remote-failed', name: 'Remote failed', active: true }],
@@ -85,8 +101,8 @@ it('rolls back downloaded rows and keys together when a page write fails', async
       },
     );
 
-    await expect(mediator.loadNextPage(new AbortController().signal)).rejects.toThrow('row validation failed');
-    expect(remoteKeys.read('tenant-a:catalog:all')).toBeUndefined();
+    await expect(mediator.load('refresh', new AbortController().signal)).rejects.toThrow('row validation failed');
+    expect(remoteKeys.read(tenantId + ':catalog:all')).toBeUndefined();
     expect(
       fixture.native.prepare('SELECT item_id FROM stock_items WHERE item_id = ?').get('remote-failed'),
     ).toBeUndefined();
@@ -100,7 +116,7 @@ it('does not commit a non-advancing cursor page', async () => {
   try {
     const remoteKeys = createRemoteKeysStore(fixture.database);
     fixture.database.transaction((transaction) => {
-      remoteKeys.writeInTransaction(transaction, 'tenant-a:catalog:all', {
+      remoteKeys.writeInTransaction(transaction, tenantId + ':catalog:all', {
         cursor: 'current',
         exhausted: false,
         updatedAt: 1,
@@ -114,7 +130,11 @@ it('does not commit a non-advancing cursor page', async () => {
     }>(
       { database: fixture.database, remoteKeys },
       {
-        streamKey: 'tenant-a:catalog:all',
+        tenantId,
+        streamKey: tenantId + ':catalog:all',
+        clearRowsInTransaction(transaction) {
+          transaction.delete(stockItems).where(eq(stockItems.tenantId, tenantId)).run();
+        },
         fetchPage() {
           return Promise.resolve({
             items: [{ tenantId, itemId: 'remote-stalled', name: 'Remote stalled', active: true }],
@@ -128,7 +148,7 @@ it('does not commit a non-advancing cursor page', async () => {
       },
     );
 
-    expect(await mediator.loadNextPage(new AbortController().signal)).toEqual({
+    expect(await mediator.load('append', new AbortController().signal)).toEqual({
       endOfPaginationReached: false,
       cursorProgressed: false,
     });
@@ -159,7 +179,11 @@ it('does not commit a page cancelled after fetch and before the SQLite transacti
     }>(
       { database: fixture.database, remoteKeys },
       {
-        streamKey: 'tenant-a:catalog:all',
+        tenantId,
+        streamKey: tenantId + ':catalog:all',
+        clearRowsInTransaction(transaction) {
+          transaction.delete(stockItems).where(eq(stockItems.tenantId, tenantId)).run();
+        },
         fetchPage() {
           return new Promise((resolve) => {
             resolvePage = resolve;
@@ -171,7 +195,7 @@ it('does not commit a page cancelled after fetch and before the SQLite transacti
       },
     );
     const controller = new AbortController();
-    const request = mediator.loadNextPage(controller.signal);
+    const request = mediator.load('refresh', controller.signal);
     controller.abort();
     resolvePage?.({
       items: [{ tenantId, itemId: 'remote-cancelled', name: 'Remote cancelled', active: true }],
@@ -180,7 +204,7 @@ it('does not commit a page cancelled after fetch and before the SQLite transacti
     });
 
     await expect(request).rejects.toMatchObject({ name: 'AbortError' });
-    expect(remoteKeys.read('tenant-a:catalog:all')).toBeUndefined();
+    expect(remoteKeys.read(tenantId + ':catalog:all')).toBeUndefined();
     expect(
       fixture.native.prepare('SELECT item_id FROM stock_items WHERE item_id = ?').get('remote-cancelled'),
     ).toBeUndefined();

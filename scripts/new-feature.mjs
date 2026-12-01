@@ -5,36 +5,52 @@ import { spawnSync } from 'node:child_process';
 const name = process.argv[2];
 if (!name || !/^[A-Z][a-zA-Z0-9]{1,40}$/.test(name)) throw new Error('Usage: pnpm new:feature PascalCaseName');
 const kebab = name.replace(/[A-Z]/g, (letter, i) => (i ? '-' : '') + letter.toLowerCase());
-const camel = name[0].toLowerCase() + name.slice(1), event = name + 'Event', kind = kebab + '.event.v1';
+const camel = name[0].toLowerCase() + name.slice(1),
+  event = name + 'Event',
+  kind = kebab + '.event.v1';
 const base = 'src/modules/' + kebab;
 const files = new Map([
-  ['entity-specs/' + kebab + '.entity.ts', `import { defineEntity } from '../tooling/entity';
+  [
+    'entity-specs/' + kebab + '.entity.ts',
+    `import { defineEntity } from '../tooling/entity';
 export default defineEntity({ name: '${event}', module: '${kebab}', table: '${kebab.replaceAll('-', '_')}_events',
   exportName: '${camel}Events', behavior: 'append-only', idField: 'operationId',
-  fields: { text: { type: 'string' }, recordedAt: { type: 'integer' } } });`],
-  [base + '/domain/' + name + 'Policy.ts', `import { failure, success } from '../../../shared/domain/Result';
+  fields: { text: { type: 'string' }, recordedAt: { type: 'integer' } } });`,
+  ],
+  [
+    base + '/domain/' + name + 'Policy.ts',
+    `import { failure, success } from '../../../shared/domain/Result';
 export function ${camel}Policy(text: string) {
   const value = text.trim();
   return value.length > 0 && value.length <= 500 ? success(value) : failure('invalid-entry' as const);
-}`],
+}`,
+  ],
   [base + '/domain/errors.ts', `export type ${name}Error = 'invalid-entry' | 'read-only' | 'storage-unavailable';`],
-  [base + '/application/ports/' + name + 'Repository.ts', `import type { PagedSubscribable } from '../../../../shared/domain/paging';
+  [
+    base + '/application/ports/' + name + 'Repository.ts',
+    `import type { WindowedList } from '../../../../shared/domain/paging';
 import type { Result } from '../../../../shared/domain/Result';
 import type { ${name}Error } from '../../domain/errors';
 export interface ${name}Item { readonly operationId: string; readonly text: string; readonly pending: boolean }
 export interface ${name}State { readonly pending: number; readonly status: string }
 export interface ${name}Repository {
-  observeItems(pageSize?: number): PagedSubscribable<${name}Item>;
+  observeItems(pageSize?: number): WindowedList<${name}Item>;
   snapshot(): ${name}State; subscribe(listener: () => void): () => void;
   append(text: string, operationId: string): Promise<Result<void, ${name}Error>>; close(): void;
-}`],
-  [base + '/application/use-cases/Append' + name + '.ts', `import { ${camel}Policy } from '../../domain/${name}Policy';
+}`,
+  ],
+  [
+    base + '/application/use-cases/Append' + name + '.ts',
+    `import { ${camel}Policy } from '../../domain/${name}Policy';
 import type { ${name}Repository } from '../ports/${name}Repository';
 export async function append${name}(repository: ${name}Repository, text: string, operationId: string) {
   const decision = ${camel}Policy(text); if (!decision.ok) return decision;
   return repository.append(decision.value, operationId);
-}`],
-  [base + '/data/local/' + name + 'LocalStore.ts', `import { OutboxStore } from '../../../../shared/data/sync/OutboxStore';
+}`,
+  ],
+  [
+    base + '/data/local/' + name + 'LocalStore.ts',
+    `import { OutboxStore } from '../../../../shared/data/sync/OutboxStore';
 import { and, eq, sql } from 'drizzle-orm';
 import type { LocalDatabase } from '../../../../shared/data/database/types';
 import { outbox, syncMetadata } from '../../../../shared/data/sync/outbox.schema';
@@ -56,20 +72,29 @@ export class ${name}LocalStore {
   }); this.changed(); }
   setStatus(status:string) { this.db.update(syncMetadata).set({status}).where(and(eq(syncMetadata.tenantId,this.tenantId),eq(syncMetadata.featureId,featureId))).run(); this.changed(); }
   count() { return new OutboxStore(this.db, this.tenantId).count(operationKind, 'pending'); }
-}`],
-  [base + '/data/remote/Remote' + name + 'Source.ts', `import type { Result } from '../../../../shared/domain/Result';
+}`,
+  ],
+  [
+    base + '/data/remote/Remote' + name + 'Source.ts',
+    `import type { Result } from '../../../../shared/domain/Result';
 import type { ${event} } from '../../domain/${event}.generated';
-export interface Remote${name}Source { push(operation: ${event}): Promise<Result<void,'unavailable'|'rejected'>> }`],
-  [base + '/data/remote/InMemory' + name + 'Source.ts', `import { success } from '../../../../shared/domain/Result';
+export interface Remote${name}Source { push(operation: ${event}): Promise<Result<void,'unavailable'|'rejected'>> }`,
+  ],
+  [
+    base + '/data/remote/InMemory' + name + 'Source.ts',
+    `import { success } from '../../../../shared/domain/Result';
 import type { Remote${name}Source } from './Remote${name}Source';
 export class InMemory${name}Source implements Remote${name}Source {
   readonly operations:string[]=[];
   push(operation: Parameters<Remote${name}Source['push']>[0]) { if(!this.operations.includes(operation.operationId))this.operations.push(operation.operationId); return Promise.resolve(success(undefined)); }
-}`],
-  [base + '/data/OfflineFirst' + name + 'Repository.ts', `import { createPagedSqlitePager } from '../../../shared/data/paging/createPagedSqlitePager';
+}`,
+  ],
+  [
+    base + '/data/OfflineFirst' + name + 'Repository.ts',
+    `import { createWindowedList } from '../../../shared/data/paging/createWindowedList';
 import { failure, success } from '../../../shared/domain/Result';
 import type { Principal } from '../../tenancy';
-import type { ${name}Repository, ${name}State } from '../application/ports/${name}Repository';
+import type { ${name}Item, ${name}Repository, ${name}State } from '../application/ports/${name}Repository';
 import type { ${name}LocalStore } from './local/${name}LocalStore';
 import { reportError } from '../../../shared/data/reportError';
 export class OfflineFirst${name}Repository implements ${name}Repository {
@@ -78,7 +103,7 @@ export class OfflineFirst${name}Repository implements ${name}Repository {
     this.current=this.read();const changed=()=>{this.current=this.read();for(const listener of this.listeners)listener();};store.listeners.add(changed);this.release=()=>store.listeners.delete(changed);
   }
   observeItems(pageSize = 50) {
-    return createPagedSqlitePager({ pageSize, queryWindow: limit => this.store.rows(limit).map(row => ({ operationId: row.operationId, text: row.text, pending: row.state === 'pending' })), subscribeTable: notify => this.subscribe(notify) });
+    return createWindowedList<${name}Item>({ pageSize, getKey: item => item.operationId, queryWindow: limit => this.store.rows(limit).map(row => ({ operationId: row.operationId, text: row.text, pending: row.state === 'pending' })), subscribeTable: notify => this.subscribe(notify) });
   }
   private read():${name}State{return{pending:this.store.count(),status:this.store.status()};}
   snapshot(){return this.current;}
@@ -101,8 +126,11 @@ export class OfflineFirst${name}Repository implements ${name}Repository {
     return Promise.resolve(success(undefined));
   }
   close(){this.locked=true;this.release();this.listeners.clear();}
-}`],
-  [base + '/data/sync/' + name + 'SyncEngine.ts', `import { and, eq } from 'drizzle-orm';
+}`,
+  ],
+  [
+    base + '/data/sync/' + name + 'SyncEngine.ts',
+    `import { and, eq } from 'drizzle-orm';
 import { OutboxStore } from '../../../../shared/data/sync/OutboxStore';
 import { OutboxSyncRunner } from '../../../../shared/data/sync/OutboxSyncRunner';
 import { ${camel}Events } from '../local/${event}.schema.generated';
@@ -150,8 +178,11 @@ export class ${name}SyncEngine {
   }
   async stop() { this.runner.stop(); await this.running; }
 }
-`],
-  [base + '/presentation/use' + name + 'ViewModel.ts', `import { useCallback,useMemo,useState,useSyncExternalStore } from 'react';
+`,
+  ],
+  [
+    base + '/presentation/use' + name + 'ViewModel.ts',
+    `import { useCallback,useMemo,useState,useSyncExternalStore } from 'react';
 import type { ${name}Repository } from '..';
 import { append${name} } from '../application/use-cases/Append${name}';
 export function use${name}ViewModel(repository:${name}Repository){const subscribe=useCallback((listener:()=>void)=>repository.subscribe(listener),[repository]);
@@ -162,8 +193,11 @@ export function use${name}ViewModel(repository:${name}Repository){const subscrib
     if(intent.type==='load-more'){source.loadMore();return false;}
     if(intent.type==='retry'){source.retry();return false;}
     const result=await append${name}(repository,intent.text,intent.operationId);setError(result.ok?'':result.error);return result.ok;}
-  return{state,page,error,dispatch};}`],
-  [base + '/presentation/' + name + 'Screen.tsx', `import { randomUUID } from 'expo-crypto';import { useState } from 'react';import { FlatList,Text,TextInput } from 'react-native';
+  return{state,page,error,dispatch};}`,
+  ],
+  [
+    base + '/presentation/' + name + 'Screen.tsx',
+    `import { randomUUID } from 'expo-crypto';import { useState } from 'react';import { FlatList,Text,TextInput } from 'react-native';
 import type { ${name}Repository } from '..';import { use${name}ViewModel } from './use${name}ViewModel';
 import { Action } from '../../../shared/ui/Action';import { styles } from '../../../shared/ui/styles';
 export function ${name}Screen({repository,leave,switchWorkspace}:{repository:${name}Repository;leave:()=>void;switchWorkspace:()=>void}){const vm=use${name}ViewModel(repository);const[text,setText]=useState('');return <FlatList data={vm.page.items} onEndReached={()=>void vm.dispatch({type:'load-more'})} keyExtractor={item=>item.operationId} keyboardShouldPersistTaps="handled" ListHeaderComponent={<>
@@ -171,39 +205,57 @@ export function ${name}Screen({repository,leave,switchWorkspace}:{repository:${n
   <TextInput accessibilityLabel="Entry" style={styles.input} value={text} onChangeText={setText}/>{vm.error&&<Text style={styles.error}>{vm.error}</Text>}
   <Action label="Add entry" run={()=>{const operationId=randomUUID();void vm.dispatch({type:'append',text,operationId}).then(ok=>{if(ok)setText('');});}}/>
   </>} renderItem={({item})=><Text style={styles.row}>{item.text}{item.pending?' · pending':''}</Text>} ListFooterComponent={<>
-  {vm.page.source.status === 'error' && <Action label="Retry loading items" run={()=>void vm.dispatch({type:'retry'})}/>}
-  <Action label="Change workspace"  run={switchWorkspace}/><Action label="Sign out" run={leave}/></>} />;}`],
-  [base + '/index.ts', `export type { ${name}Repository,${name}State,${name}Item } from './application/ports/${name}Repository';
-export { append${name} } from './application/use-cases/Append${name}';`],
+  {vm.page.error && <Action label="Retry loading items" run={()=>void vm.dispatch({type:'retry'})}/>}
+  <Action label="Change workspace"  run={switchWorkspace}/><Action label="Sign out" run={leave}/></>} />;}`,
+  ],
+  [
+    base + '/index.ts',
+    `export type { ${name}Repository,${name}State,${name}Item } from './application/ports/${name}Repository';
+export { append${name} } from './application/use-cases/Append${name}';`,
+  ],
   [base + '/ui.ts', `export { ${name}Screen } from './presentation/${name}Screen';`],
-  ['src/composition-root/create' + name + 'Feature.tsx', `import { randomUUID } from 'expo-crypto';import type { FeatureFactory } from './features';import type { Remote${name}Source } from '../modules/${kebab}/data/remote/Remote${name}Source';
+  [
+    'src/composition-root/create' + name + 'Feature.tsx',
+    `import { randomUUID } from 'expo-crypto';import type { FeatureFactory } from './features';import type { Remote${name}Source } from '../modules/${kebab}/data/remote/Remote${name}Source';
 import { ${name}LocalStore } from '../modules/${kebab}/data/local/${name}LocalStore';import { OfflineFirst${name}Repository } from '../modules/${kebab}/data/OfflineFirst${name}Repository';
 import { ${name}SyncEngine } from '../modules/${kebab}/data/sync/${name}SyncEngine';import { ${name}Screen } from '../modules/${kebab}/ui';
 import { ${camel}Events } from '../modules/${kebab}/data/local/${event}.schema.generated';
 export function create${name}Feature(source:Remote${name}Source):FeatureFactory{return{id:'${kebab}',title:'${name}',schema:{${camel}Events},open({database,principal,verifiedAt,requestSync}){
   const store=new ${name}LocalStore(database,principal.tenantId);store.initialize(verifiedAt);const repository=new OfflineFirst${name}Repository(store,principal,randomUUID,{requestSync});const engine=new ${name}SyncEngine(store,source);
   return{id:'${kebab}',title:'${name}',synchronize:async()=>{await engine.synchronize();return store.status()==='online'?'idle':'pending';},close:async()=>{repository.close();await engine.stop();},
-    View:props=><${name}Screen repository={repository}{...props}/>};}};}`],
-  ['src/composition-root/registrations/' + camel + '.ts', `import type { FeatureRegistration } from '../featureRegistration';import { create${name}Feature } from '../create${name}Feature';
+    View:props=><${name}Screen repository={repository}{...props}/>};}};}`,
+  ],
+  [
+    'src/composition-root/registrations/' + camel + '.ts',
+    `import type { FeatureRegistration } from '../featureRegistration';import { create${name}Feature } from '../create${name}Feature';
 import { InMemory${name}Source } from '../../modules/${kebab}/data/remote/InMemory${name}Source';
 export const ${camel}Registration:FeatureRegistration={id:'${kebab}',preview:()=>create${name}Feature(new InMemory${name}Source()),
-  supabase:()=>null}; // Add a reviewed remote adapter and migration before enabling this feature in Supabase builds.`],
-  ['tests/contracts/' + kebab + 'Repository.contract.ts', `import type { ${name}Repository } from '../../${base}';
+  supabase:()=>null}; // Add a reviewed remote adapter and migration before enabling this feature in Supabase builds.`,
+  ],
+  [
+    'tests/contracts/' + kebab + 'Repository.contract.ts',
+    `import type { ${name}Repository } from '../../${base}';
 export function ${camel}RepositoryContract(open:()=>{repository:${name}Repository;close():void}){describe('${name} repository contract',()=>{let f:ReturnType<typeof open>;beforeEach(()=>{f=open();});afterEach(()=>{f.close();});
   it('commits before success and notifies observers',async()=>{const seen:number[]=[];const stop=f.repository.subscribe(()=>{seen.push(f.repository.snapshot().pending);});expect((await f.repository.append('entry','operation-1')).ok).toBe(true);stop();const source=f.repository.observeItems(1);
     const detach=source.subscribe(()=>{});
     try {
       await f.repository.append('another','operation-2');
       expect(source.getSnapshot().items).toHaveLength(1);
-      expect(source.getSnapshot().hasMoreLocal).toBe(true);
+      expect(source.getSnapshot().hasMore).toBe(true);
       source.loadMore();
       expect(source.getSnapshot().items.map(row=>row.text)).toEqual(['entry','another']);
-      expect(source.getSnapshot().hasMoreLocal).toBe(false);
+      expect(source.getSnapshot().hasMore).toBe(false);
     } finally { detach(); }
-    expect(seen).toEqual([1]);});});}`],
-  ['tests/unit/' + kebab + '.test.ts', `import { ${camel}Policy } from '../../${base}/domain/${name}Policy';
-it('validates the generated feature boundary',()=>{expect(${camel}Policy('  value  ')).toEqual({ok:true,value:'value'});expect(${camel}Policy('')).toEqual({ok:false,error:'invalid-entry'});});`],
-  ['tests/offline/' + kebab + '.test.ts', `import { openLocal } from '../support/database';
+    expect(seen).toEqual([1]);});});}`,
+  ],
+  [
+    'tests/unit/' + kebab + '.test.ts',
+    `import { ${camel}Policy } from '../../${base}/domain/${name}Policy';
+it('validates the generated feature boundary',()=>{expect(${camel}Policy('  value  ')).toEqual({ok:true,value:'value'});expect(${camel}Policy('')).toEqual({ok:false,error:'invalid-entry'});});`,
+  ],
+  [
+    'tests/offline/' + kebab + '.test.ts',
+    `import { openLocal } from '../support/database';
 import { ${camel}RepositoryContract } from '../contracts/${kebab}Repository.contract';
 import { ${name}LocalStore } from '../../${base}/data/local/${name}LocalStore';
 import { OfflineFirst${name}Repository } from '../../${base}/data/OfflineFirst${name}Repository';
@@ -215,23 +267,40 @@ ${camel}RepositoryContract(()=>{const local=openLocal();const store=new ${name}L
 it('replays pending operations through the swappable remote source',async()=>{const local=openLocal();const store=new ${name}LocalStore(local.database,principal.tenantId);store.initialize(Date.now());
   const repository=new OfflineFirst${name}Repository(store,principal,()=>crypto.randomUUID());const source=new InMemory${name}Source();const engine=new ${name}SyncEngine(store,source);
   await repository.append('entry','operation-1');await engine.synchronize();expect(source.operations).toHaveLength(1);expect(repository.snapshot().pending).toBe(0);
-  repository.close();await engine.stop();local.close();});`],
+  repository.close();await engine.stop();local.close();});`,
+  ],
 ]);
 const registry = 'src/composition-root/featureRegistry.generated.ts';
-if (existsSync(registry) && readFileSync(registry,'utf8').includes(camel+'Registration')) throw new Error('Already registered: '+name);
+if (existsSync(registry) && readFileSync(registry, 'utf8').includes(camel + 'Registration'))
+  throw new Error('Already registered: ' + name);
 const formatted = new Map();
-for(const [path,content] of files) formatted.set(path,await format(content,{...await resolveConfig(path),filepath:path}));
-for(const [path,content] of formatted) if(existsSync(path) && readFileSync(path,'utf8')!==content) throw new Error('Existing file differs: '+path);
-const existing = new Map([...formatted.keys()].filter(existsSync).map(path => [path, readFileSync(path)]));
-const generatedPaths = [registry, 'src/composition-root/entitySchema.generated.ts', 'entity-specs/schema.snapshot.json',
-  'drizzle/migrations.generated.ts', 'src/shared/data/database/migrations.generated.ts'];
+for (const [path, content] of files)
+  formatted.set(path, await format(content, { ...(await resolveConfig(path)), filepath: path }));
+for (const [path, content] of formatted)
+  if (existsSync(path) && readFileSync(path, 'utf8') !== content) throw new Error('Existing file differs: ' + path);
+const existing = new Map([...formatted.keys()].filter(existsSync).map((path) => [path, readFileSync(path)]));
+const generatedPaths = [
+  registry,
+  'src/composition-root/entitySchema.generated.ts',
+  'entity-specs/schema.snapshot.json',
+  'drizzle/migrations.generated.ts',
+  'src/shared/data/database/migrations.generated.ts',
+];
 const migrationDirectory = 'drizzle';
-const existingMigrationFiles = new Set((await import('node:fs')).readdirSync(migrationDirectory)
-  .filter(file => /^\d+_.*\.sql$/.test(file)));
+const existingMigrationFiles = new Set(
+  (await import('node:fs')).readdirSync(migrationDirectory).filter((file) => /^\d+_.*\.sql$/.test(file)),
+);
 for (const path of generatedPaths) if (existsSync(path)) existing.set(path, readFileSync(path));
 try {
-  for(const [path,content] of formatted) if(!existsSync(path)){mkdirSync(dirname(path),{recursive:true});writeFileSync(path,content,{flag:'wx'});}
-  for(const args of [['--import','tsx','scripts/entities.ts'],['scripts/feature-registry.mjs']]){const result=spawnSync(process.execPath,args,{stdio:'inherit'});if(result.status!==0)throw new Error('Generation step failed: '+args.join(' '));}
+  for (const [path, content] of formatted)
+    if (!existsSync(path)) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, content, { flag: 'wx' });
+    }
+  for (const args of [['--import', 'tsx', 'scripts/entities.ts'], ['scripts/feature-registry.mjs']]) {
+    const result = spawnSync(process.execPath, args, { stdio: 'inherit' });
+    if (result.status !== 0) throw new Error('Generation step failed: ' + args.join(' '));
+  }
 } catch (error) {
   for (const path of formatted.keys()) if (!existing.has(path) && existsSync(path)) rmSync(path);
   for (const path of generatedPaths) {
@@ -242,4 +311,6 @@ try {
     if (/^\d+_.*\.sql$/.test(file) && !existingMigrationFiles.has(file)) rmSync(migrationDirectory + '/' + file);
   throw error;
 }
-console.log(`Created ${name}. Preview uses its in-memory remote; Supabase registration stays disabled until its adapter and RLS migration are implemented.`);
+console.log(
+  `Created ${name}. Preview uses its in-memory remote; Supabase registration stays disabled until its adapter and RLS migration are implemented.`,
+);

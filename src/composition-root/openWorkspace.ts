@@ -7,9 +7,6 @@ import type { FeatureContext, FeatureFactory, FeatureRuntime } from './features'
 import { count, eq } from 'drizzle-orm';
 import { outbox } from '../shared/data/sync/outbox.schema';
 import type { LocalDatabase } from '../shared/data/database/types';
-import { createRemoteKeysStore } from '../shared/data/paging/RemoteKeysStore';
-import { PagedStreamCoordinator } from '../shared/data/paging/PagedStreamCoordinator';
-import { createTransactionalRemoteMediator } from '../shared/data/paging/createTransactionalRemoteMediator';
 
 function hasUnresolvedWork(database: LocalDatabase, tenantId: string) {
   return (database.select({ total: count() }).from(outbox).where(eq(outbox.tenantId, tenantId)).get()?.total ?? 0) > 0;
@@ -54,16 +51,7 @@ function featureContext(
   verifiedAt: number,
   requestSync: () => void,
 ): FeatureContext {
-  const remoteKeys = createRemoteKeysStore(database);
-  return {
-    database,
-    principal,
-    verifiedAt,
-    requestSync,
-    remoteKeys,
-    pagingStreams: new PagedStreamCoordinator(),
-    createRemoteMediator: (options) => createTransactionalRemoteMediator({ database, remoteKeys }, options),
-  };
+  return { database, principal, verifiedAt, requestSync };
 }
 
 export async function openWorkspace(
