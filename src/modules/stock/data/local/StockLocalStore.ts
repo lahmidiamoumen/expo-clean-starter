@@ -9,19 +9,16 @@ import { OutboxStore } from '../../../../shared/data/sync/OutboxStore';
 import { stockFeatureId as featureId, stockOperationKind as operationKind } from '../stockProtocol';
 import { reportError } from '../../../../shared/data/reportError';
 import { QuarantinedStockStore } from './QuarantinedStockStore';
-import { createRemoteKeysStore } from '../../../../shared/data/paging/RemoteKeysStore';
 
 export class StockLocalStore {
   readonly listeners = new Set<() => void>();
   private readonly operations: OutboxStore;
   private readonly quarantined: QuarantinedStockStore;
-  private readonly remoteKeys: ReturnType<typeof createRemoteKeysStore>;
   constructor(
     readonly db: LocalDatabase,
     readonly tenantId: string,
   ) {
     this.operations = new OutboxStore(db, tenantId);
-    this.remoteKeys = createRemoteKeysStore(db);
     this.quarantined = new QuarantinedStockStore(
       db,
       tenantId,
@@ -185,7 +182,6 @@ export class StockLocalStore {
         .run();
       tx.delete(stockBalances).where(eq(stockBalances.tenantId, this.tenantId)).run();
       tx.delete(stockItems).where(eq(stockItems.tenantId, this.tenantId)).run();
-      this.remoteKeys.deleteTenantInTransaction(tx, this.tenantId);
       tx.update(syncMetadata)
         .set({ blocked: true, status: 'revoked-evidence-pending', revokedAt: now, evidenceExpiresAt: null })
         .where(this.metadataScope())
@@ -249,7 +245,6 @@ export class StockLocalStore {
       tx.delete(stockMovements).where(eq(stockMovements.tenantId, this.tenantId)).run();
       tx.delete(stockBalances).where(eq(stockBalances.tenantId, this.tenantId)).run();
       tx.delete(stockItems).where(eq(stockItems.tenantId, this.tenantId)).run();
-      this.remoteKeys.deleteTenantInTransaction(tx, this.tenantId);
       tx.update(syncMetadata).set({ status, blocked: true }).where(this.metadataScope()).run();
     });
     this.changed();

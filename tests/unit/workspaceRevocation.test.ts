@@ -3,6 +3,7 @@ import type { FeatureFactory } from '../../src/composition-root/features';
 
 const mockCloseDatabase = jest.fn();
 const mockDestroyDatabase = jest.fn().mockResolvedValue(undefined);
+const mockDeleteRemoteKeys = jest.fn();
 const mockStopScheduler = jest.fn();
 let mockRunScheduled: (() => Promise<boolean>) | undefined;
 let mockQueued = 0;
@@ -10,7 +11,11 @@ let mockQueued = 0;
 jest.mock('../../src/shared/data/database/db', () => ({
   openWorkspaceDatabase: jest.fn(() =>
     Promise.resolve({
-      database: { select: () => ({ from: () => ({ where: () => ({ get: () => ({ total: mockQueued }) }) }) }) },
+      database: {
+        select: () => ({ from: () => ({ where: () => ({ get: () => ({ total: mockQueued }) }) }) }),
+        transaction: (work: (transaction: unknown) => void) =>
+          work({ delete: () => ({ where: () => ({ run: mockDeleteRemoteKeys }) }) }),
+      },
       close: mockCloseDatabase,
       destroy: mockDestroyDatabase,
     }),
@@ -22,7 +27,6 @@ jest.mock('../../src/shared/data/sync/SyncScheduler', () => ({
     return mockStopScheduler;
   },
 }));
-
 const principal = { userId: 'user', tenantId: 'tenant', role: 'owner' as const };
 const feature = (id: string, status: 'idle' | 'revoked'): FeatureFactory => ({
   id,
@@ -35,6 +39,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockQueued = 0;
   mockRunScheduled = undefined;
+  mockDeleteRemoteKeys.mockClear();
 });
 
 it('retains a shared database while another feature has unresolved operations', async () => {
@@ -46,6 +51,7 @@ it('retains a shared database while another feature has unresolved operations', 
   expect(await mockRunScheduled?.()).toBe(true);
   expect(mockCloseDatabase).toHaveBeenCalledTimes(1);
   expect(mockDestroyDatabase).not.toHaveBeenCalled();
+  expect(mockDeleteRemoteKeys).toHaveBeenCalledTimes(1);
   await workspace.close();
 });
 

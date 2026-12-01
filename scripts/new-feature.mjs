@@ -25,7 +25,7 @@ export function ${camel}Policy(text: string) {
   return value.length > 0 && value.length <= 500 ? success(value) : failure('invalid-entry' as const);
 }`,
   ],
-  [base + '/domain/errors.ts', `export type ${name}Error = 'invalid-entry' | 'read-only' | 'storage-unavailable';`],
+  [base + '/domain/errors.ts', `export type ${name}Error = 'invalid-entry' | 'id-reused' | 'read-only' | 'storage-unavailable';`],
   [
     base + '/application/ports/' + name + 'Repository.ts',
     `import type { WindowedList } from '../../../../shared/domain/paging';
@@ -64,12 +64,19 @@ export class ${name}LocalStore {
   changed() { for(const listener of this.listeners) listener(); }
   rows(limit: number) { return this.db.select().from(${camel}Events).where(eq(${camel}Events.tenantId,this.tenantId)).orderBy(${camel}Events.recordedAt, ${camel}Events.operationId).limit(limit).all(); }
   status() { return this.db.select().from(syncMetadata).where(and(eq(syncMetadata.tenantId,this.tenantId),eq(syncMetadata.featureId,featureId))).get()?.status ?? 'offline'; }
-  append(operation: ${event}) { this.db.transaction(tx=>{
+  append(operation: ${event}) {
+    const result = this.db.transaction(tx => {
+    const existing = tx.select().from(${camel}Events).where(and(eq(${camel}Events.tenantId, this.tenantId), eq(${camel}Events.operationId, operation.operationId))).get();
+    if (existing) return existing.actorId === operation.actorId && existing.text === operation.text ? 'duplicate' as const : 'id-reused' as const;
     tx.update(syncMetadata).set({enqueueSequence:sql\`${'${syncMetadata.enqueueSequence}'} + 1\`}).where(and(eq(syncMetadata.tenantId,this.tenantId),eq(syncMetadata.featureId,featureId))).run();
     tx.insert(${camel}Events).values({...operation,state:'pending'}).run();
     tx.insert(outbox).values({tenantId:this.tenantId,operationId:operation.operationId,actorId:operation.actorId,payload:JSON.stringify(operation),state:'pending',kind:operationKind,
       sequence:sql\`(select enqueue_sequence from sync_metadata where tenant_id=${'${this.tenantId}'} and feature_id=${'${featureId}'})\`}).run();
-  }); this.changed(); }
+    return 'recorded' as const;
+  });
+    if (result === 'recorded') this.changed();
+    return result;
+  }
   setStatus(status:string) { this.db.update(syncMetadata).set({status}).where(and(eq(syncMetadata.tenantId,this.tenantId),eq(syncMetadata.featureId,featureId))).run(); this.changed(); }
   count() { return new OutboxStore(this.db, this.tenantId).count(operationKind, 'pending'); }
 }`,
@@ -111,10 +118,12 @@ export class OfflineFirst${name}Repository implements ${name}Repository {
   append(text: string, operationId: string) {
     if (this.locked) return Promise.resolve(failure('read-only' as const));
     try {
-      this.store.append({
+      const result = this.store.append({
         tenantId: this.principal.tenantId, actorId: this.principal.userId,
         operationId, text, recordedAt: (this.runtime.now ?? Date.now)(),
       });
+      if (result === 'id-reused') return Promise.resolve(failure('id-reused' as const));
+      if (result === 'duplicate') return Promise.resolve(success(undefined));
     } catch {
       return Promise.resolve(failure('storage-unavailable' as const));
     }
@@ -267,7 +276,23 @@ ${camel}RepositoryContract(()=>{const local=openLocal();const store=new ${name}L
 it('replays pending operations through the swappable remote source',async()=>{const local=openLocal();const store=new ${name}LocalStore(local.database,principal.tenantId);store.initialize(Date.now());
   const repository=new OfflineFirst${name}Repository(store,principal,()=>crypto.randomUUID());const source=new InMemory${name}Source();const engine=new ${name}SyncEngine(store,source);
   await repository.append('entry','operation-1');await engine.synchronize();expect(source.operations).toHaveLength(1);expect(repository.snapshot().pending).toBe(0);
-  repository.close();await engine.stop();local.close();});`,
+  repository.close();await engine.stop();local.close();});
+it('replays identical operation IDs and rejects IDs reused with different content', async () => {
+  const local = openLocal();
+  const store = new ${name}LocalStore(local.database, principal.tenantId);
+  store.initialize(Date.now());
+  const repository = new OfflineFirst${name}Repository(store, principal, () => crypto.randomUUID());
+  try {
+    expect(await repository.append('entry', 'operation-replay')).toEqual({ ok: true, value: undefined });
+    expect(await repository.append('entry', 'operation-replay')).toEqual({ ok: true, value: undefined });
+    expect(await repository.append('different', 'operation-replay')).toEqual({ ok: false, error: 'id-reused' });
+    expect(store.count()).toBe(1);
+    expect(store.rows(10).map((row) => row.text)).toEqual(['entry']);
+  } finally {
+    repository.close();
+    local.close();
+  }
+});`,
   ],
 ]);
 const registry = 'src/composition-root/featureRegistry.generated.ts';

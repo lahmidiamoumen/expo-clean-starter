@@ -44,10 +44,10 @@ it('retains pending operations across restart and reconciles a lost acknowledgem
     f = stockFixture(join(dir, 'stock.db'));
     expect(f.repository.snapshot().pending).toBe(1);
     await new StockSyncEngine(f.store, remote).synchronize();
-    expect(f.repository.snapshot().items[0]?.onHand).toBe(-2);
+    expect(f.repository.item(itemId)?.onHand).toBe(-2);
     expect(f.repository.snapshot().pending).toBe(0);
     await new StockSyncEngine(f.store, remote).synchronize();
-    expect(f.repository.snapshot().items[0]?.onHand).toBe(-2);
+    expect(f.repository.item(itemId)?.onHand).toBe(-2);
   } finally {
     f.close();
     rmSync(dir, { recursive: true, force: true });
@@ -65,7 +65,7 @@ it('backs up a revoked write as server evidence before purging the tenant cache'
     f.source.revoked = true;
     await engine.synchronize();
     expect(f.repository.snapshot().quarantined).toBe(0);
-    expect(f.repository.snapshot().items).toEqual([]);
+    expect(f.store.rows()).toEqual([]);
     expect(f.repository.snapshot().readOnly).toBe(true);
     expect(f.store.metadata().status).toBe('revoked');
   } finally {
@@ -79,7 +79,7 @@ it('keeps only encrypted rejected evidence when revocation evidence cannot be up
     f.source.revoked = true;
     f.source.submitEvidence = () => Promise.resolve(failure('unavailable'));
     await new StockSyncEngine(f.store, f.source).synchronize();
-    expect(f.repository.snapshot().items).toEqual([]);
+    expect(f.store.rows()).toEqual([]);
     expect(f.repository.snapshot().quarantined).toBe(1);
     expect(f.repository.snapshot().readOnly).toBe(true);
     expect(f.store.metadata().evidenceExpiresAt).toBeNull();
@@ -111,10 +111,10 @@ it('clears a rejected movement contribution after the immutable owner decision i
     if (!operation) throw new Error('Expected operation');
     f.source.push = () => Promise.resolve(failure('invalid-operation'));
     await new StockSyncEngine(f.store, f.source).synchronize();
-    expect(f.repository.snapshot().items[0]?.onHand).toBe(-1);
+    expect(f.repository.item(itemId)?.onHand).toBe(-1);
     f.source.resolveEvidence(operation.operationId, 'rejected');
     await new StockSyncEngine(f.store, f.source).synchronize();
-    expect(f.repository.snapshot().items[0]?.onHand).toBe(0);
+    expect(f.repository.item(itemId)?.onHand).toBe(0);
     expect(f.repository.snapshot().quarantined).toBe(0);
   } finally {
     f.close();
@@ -132,7 +132,7 @@ it('isolates tenant rows and prohibits writing after 24 hours', async () => {
   );
   try {
     await f.repository.record(itemId, 1);
-    expect(repository.snapshot().items).toEqual([]);
+    expect(repository.item(itemId)).toBeUndefined();
     expect(repository.snapshot().pending).toBe(0);
     now += 86400000;
     expect(await f.repository.record(itemId, 1)).toEqual({ ok: false, error: 'read-only' });
@@ -147,7 +147,7 @@ it('serializes overlapping sync calls', async () => {
     await f.repository.record(itemId, 2);
     const engine = new StockSyncEngine(f.store, f.source);
     await Promise.all([engine.synchronize(), engine.synchronize()]);
-    expect(f.repository.snapshot().items[0]?.onHand).toBe(2);
+    expect(f.repository.item(itemId)?.onHand).toBe(2);
     expect(f.repository.snapshot().pending).toBe(0);
   } finally {
     f.close();

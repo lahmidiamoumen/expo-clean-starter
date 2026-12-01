@@ -33,7 +33,11 @@ const source = { push: jest.fn(), submitEvidence: jest.fn(), pull: jest.fn(), sn
 beforeEach(() => {
   jest.clearAllMocks();
   mockDatabase.mockResolvedValue({
-    database: { select: () => ({ from: () => ({ where: () => ({ get: () => ({ total: 0 }) }) }) }) },
+    database: {
+      select: () => ({ from: () => ({ where: () => ({ get: () => ({ total: 0 }) }) }) }),
+      transaction: (work: (transaction: unknown) => void) =>
+        work({ delete: () => ({ where: () => ({ run: jest.fn() }) }) }),
+    },
     close: mockClose,
     destroy: mockDestroy,
   });

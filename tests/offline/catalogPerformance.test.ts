@@ -6,12 +6,13 @@ it.each([1, 200])('reads a %i-row inventory page with four indexed queries', (si
     const insert = fixture.native.prepare('INSERT INTO stock_items VALUES (?, ?, ?, 1)');
     for (let i = 1; i < size; i++) insert.run(tenantId, String(i), String(i));
     const prepare = jest.spyOn(fixture.native, 'prepare');
-    fixture.repository.setPage(0);
-    const rows = fixture.repository.snapshot().items;
+    const list = fixture.repository.observeCatalog('', { pageSize: size });
+    const stop = list.subscribe(() => {});
+    const rows = list.getSnapshot().items;
     const queries = prepare.mock.calls.map(([sql]) => sql);
     prepare.mockRestore();
     expect(rows).toHaveLength(size);
-    expect(queries).toHaveLength(4);
+    expect(queries).toHaveLength(1);
     for (const sql of queries) {
       const parameters = Array<null>(sql.match(/\?/g)?.length ?? 0).fill(null);
       const plan = fixture.native.prepare('EXPLAIN QUERY PLAN ' + sql).all(...parameters);
@@ -19,6 +20,7 @@ it.each([1, 200])('reads a %i-row inventory page with four indexed queries', (si
       expect(steps).toEqual(expect.arrayContaining([expect.stringMatching(/SEARCH .* USING .*INDEX/i)]));
       expect(steps.some((step) => /^SCAN /i.test(step))).toBe(false);
     }
+    stop();
   } finally {
     fixture.close();
   }
@@ -27,9 +29,12 @@ it.each([1, 200])('reads a %i-row inventory page with four indexed queries', (si
 it('refreshes the catalog once when recording a movement', async () => {
   const fixture = stockFixture();
   try {
+    const list = fixture.repository.observeCatalog('');
+    const stop = list.subscribe(() => {});
     const pages = jest.spyOn(fixture.store, 'rows');
     expect((await fixture.repository.record(fixture.itemId, 1)).ok).toBe(true);
     expect(pages).toHaveBeenCalledTimes(1);
+    stop();
   } finally {
     fixture.close();
   }

@@ -39,7 +39,7 @@ it('quarantines malformed payloads and continues draining valid operations in en
     await new StockSyncEngine(f.store, f.source).synchronize();
     expect(f.repository.snapshot().pending).toBe(0);
     expect(f.repository.snapshot().quarantined).toBe(1);
-    expect(f.repository.snapshot().items[0]?.onHand).toBe(6);
+    expect(f.repository.item(itemId)?.onHand).toBe(6);
   } finally {
     f.close();
   }
@@ -70,15 +70,18 @@ it('pages the full active catalog and validates a write independently of the cur
       items.map((item, i) => ({ kind: 'catalog', seq: i + 2, item })),
     );
     f.store.changed();
-    expect(f.repository.snapshot().items).toHaveLength(200);
-    expect(f.repository.snapshot().hasMore).toBe(true);
+    const list = f.repository.observeCatalog('', { pageSize: 200 });
+    const stopList = list.subscribe(() => {});
+    expect(list.getSnapshot().items).toHaveLength(200);
+    expect(list.getSnapshot().hasMore).toBe(true);
     expect((await recordStockAdjustment(f.repository, items[204]?.itemId ?? '', 1)).ok).toBe(true);
-    f.repository.setPage(1);
-    expect(f.repository.snapshot().items).toHaveLength(6);
-    expect(f.repository.snapshot().hasMore).toBe(false);
+    list.loadMore();
+    expect(list.getSnapshot().items).toHaveLength(206);
+    expect(list.getSnapshot().hasMore).toBe(false);
     applyChanges(f.database, tenantId, [{ kind: 'catalog', seq: 208, item: { itemId, name: 'Item', active: false } }]);
-    f.repository.setPage(0);
-    expect(f.repository.snapshot().items.some((item) => item.itemId === itemId)).toBe(false);
+    f.store.changed();
+    expect(list.getSnapshot().items.some((item) => item.itemId === itemId)).toBe(false);
+    stopList();
   } finally {
     f.close();
   }
@@ -128,7 +131,7 @@ it('drains multiple batches before reporting online', async () => {
     await new StockSyncEngine(f.store, f.source).synchronize();
     expect(f.repository.snapshot().pending).toBe(0);
     expect(f.repository.snapshot().status).toBe('online');
-    expect(f.repository.snapshot().items[0]?.onHand).toBe(61);
+    expect(f.repository.item(itemId)?.onHand).toBe(61);
   } finally {
     f.close();
   }

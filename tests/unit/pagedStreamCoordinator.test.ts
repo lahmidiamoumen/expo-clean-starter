@@ -1,4 +1,4 @@
-import { PagedStreamCoordinator } from '../../src/shared/data/paging/PagedStreamCoordinator';
+import { PagedStreamCoordinator } from '../../src/shared/data/paging/remote/PagedStreamCoordinator';
 import { DeferredRemoteMediator } from '../fakes/DeferredRemoteMediator';
 
 it('shares a stream request and aborts only after its last consumer releases it', async () => {

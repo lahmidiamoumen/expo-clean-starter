@@ -10,9 +10,6 @@ import { reportError } from '../../../shared/data/reportError';
 export class OfflineFirstStockRepository implements StockRepository {
   private current: StockState;
   private locked = false;
-  private page = 0;
-  private activeCatalogLists = 0;
-  private readonly catalogUnsubscribers = new Set<() => void>();
   private readonly unsubscribe: () => void;
   constructor(
     private readonly store: StockLocalStore,
@@ -23,7 +20,7 @@ export class OfflineFirstStockRepository implements StockRepository {
     if (store.tenantId !== principal.tenantId) throw new Error('Wrong tenant binding.');
     this.current = this.read();
     const changed = () => {
-      this.current = this.activeCatalogLists === 0 ? this.read() : this.read(this.current.items);
+      this.current = this.read();
       for (const listener of this.listeners) listener();
     };
     store.listeners.add(changed);
@@ -42,16 +39,11 @@ export class OfflineFirstStockRepository implements StockRepository {
       metadata.status.startsWith('revoked')
     );
   }
-  private read(items?: readonly StockState['items'][number][]): StockState {
+  private read(): StockState {
     const metadata = this.store.metadata();
     const now = (this.runtime.now ?? Date.now)();
-    const rows = items === undefined ? this.store.rows(this.page * 200, 200 + 1) : undefined;
-    const catalogItems = items ?? rows?.slice(0, 200).map(toItem) ?? [];
     const quarantined = this.store.count('quarantined');
     return {
-      page: this.page,
-      hasMore: rows ? rows.length > 200 : this.current.hasMore,
-      items: catalogItems,
       pending: this.store.count('pending'),
       quarantined,
       quarantinedOperations:
@@ -83,21 +75,13 @@ export class OfflineFirstStockRepository implements StockRepository {
       getKey: (item) => item.itemId,
       queryWindow: (limit) => this.store.rows(0, limit, query.trim()).map(toItem),
       subscribeTable: (refresh) => {
-        this.activeCatalogLists += 1;
         this.store.listeners.add(refresh);
         const unsubscribe = () => {
           this.store.listeners.delete(refresh);
-          this.catalogUnsubscribers.delete(unsubscribe);
-          this.activeCatalogLists -= 1;
         };
-        this.catalogUnsubscribers.add(unsubscribe);
         return unsubscribe;
       },
     });
-  }
-  setPage(page: number) {
-    this.page = Math.max(0, Math.trunc(page));
-    this.store.changed();
   }
   subscribe(listener: () => void) {
     this.listeners.add(listener);
@@ -152,7 +136,6 @@ export class OfflineFirstStockRepository implements StockRepository {
   }
   close() {
     this.locked = true;
-    for (const unsubscribe of this.catalogUnsubscribers) unsubscribe();
     this.current = { ...this.current, readOnly: true };
     this.unsubscribe();
     this.listeners.clear();

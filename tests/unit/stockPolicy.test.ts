@@ -9,7 +9,6 @@ it('handles unknown and archived items, policy failure and durable write failure
     record,
     snapshot: jest.fn(),
     subscribe: jest.fn(),
-    setPage: jest.fn(),
     item: jest.fn<ReturnType<import('../../src/modules/stock').StockRepository['item']>, [string]>(),
   };
   expect(await recordStockAdjustment(port, 'id', 1)).toEqual({ ok: false, error: 'unknown-item' });
@@ -29,13 +28,7 @@ it('delegates durable persistence to the repository port', async () => {
   const record = jest.fn().mockResolvedValue(result);
   expect(
     await recordStockAdjustment(
-      {
-        record,
-        snapshot: jest.fn(),
-        subscribe: jest.fn(),
-        setPage: jest.fn(),
-        item: () => ({ active: true, onHand: 0 }),
-      },
+      { record, snapshot: jest.fn(), subscribe: jest.fn(), item: () => ({ active: true, onHand: 0 }) },
       'item',
       1,
     ),

@@ -8,7 +8,7 @@ interface StreamEntry {
   request?: Promise<RemotePageResult>;
 }
 
-export interface PagedStreamLease {
+interface PagedStreamLease {
   initialize(): RemoteInitializeAction;
   load(type: RemoteLoadType): Promise<RemotePageResult>;
   release(): void;

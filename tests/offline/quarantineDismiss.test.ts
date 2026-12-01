@@ -20,7 +20,7 @@ it('keeps quarantined work until server evidence is acknowledged, then allows lo
 
     expect(await f.repository.dismissQuarantined(operation.operationId)).toEqual({ ok: true, value: undefined });
     expect(f.store.count('quarantined')).toBe(0);
-    expect(f.repository.snapshot().items[0]?.pending).toBe(0);
+    expect(f.store.item(itemId)?.pending).toBe(0);
     expect((await f.source.getEvidence(operation.operationId)).ok).toBe(true);
 
     const snapshot = await f.source.snapshot();
@@ -32,7 +32,7 @@ it('keeps quarantined work until server evidence is acknowledged, then allows lo
 
     expect((await f.repository.record(itemId, 4)).ok).toBe(true);
     expect(f.store.pending()[0]?.operationId).not.toBe(operation.operationId);
-    expect(f.repository.snapshot().items[0]?.pending).toBe(4);
+    expect(f.store.item(itemId)?.pending).toBe(4);
   } finally {
     f.close();
   }

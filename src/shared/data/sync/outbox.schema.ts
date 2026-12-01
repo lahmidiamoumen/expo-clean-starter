@@ -1,6 +1,6 @@
 import { sqliteTable, text, integer, primaryKey, index } from 'drizzle-orm/sqlite-core';
 // Re-exported here because this file is the existing local system-schema entry point.
-export { remoteKeys } from '../paging/remoteKeys.schema';
+export { remoteKeys } from '../paging/remote/remoteKeys.schema';
 export const outbox = sqliteTable(
   'outbox',
   {

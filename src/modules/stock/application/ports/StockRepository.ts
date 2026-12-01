@@ -9,9 +9,6 @@ export interface StockItemView {
   readonly discrepancy: boolean;
 }
 export interface StockState {
-  readonly page: number;
-  readonly hasMore: boolean;
-  readonly items: readonly StockItemView[];
   readonly pending: number;
   readonly quarantined: number;
   readonly quarantinedOperations?: readonly QuarantinedStockOperation[];
@@ -30,8 +27,7 @@ export interface StockAdjustmentRepository {
   record(itemId: string, delta: number, operationId?: string): Promise<Result<void, StockError>>;
 }
 export interface StockRepository extends StockAdjustmentRepository {
-  observeCatalog?(query: string, options?: { pageSize?: number }): WindowedList<StockItemView>;
-  setPage(page: number): void;
+  observeCatalog(query: string, options?: { pageSize?: number }): WindowedList<StockItemView>;
   snapshot(): StockState;
   subscribe(listener: () => void): () => void;
   dismissQuarantined?(operationId: string): Promise<Result<void, StockError>>;

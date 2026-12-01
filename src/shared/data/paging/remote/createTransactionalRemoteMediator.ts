@@ -1,14 +1,14 @@
 import type { RemoteInitializeAction, RemoteLoadType, RemoteMediator, RemotePageResult } from './RemoteMediator';
-import type { LocalDatabase } from '../database/types';
+import type { LocalDatabase } from '../../database/types';
 import type { RemoteKeysStore } from './RemoteKeysStore';
 
-export interface RemotePage<T> {
+interface RemotePage<T> {
   readonly items: readonly T[];
   readonly nextCursor: string | null;
   readonly endOfPaginationReached: boolean;
 }
 
-export interface TransactionalRemoteMediatorOptions<T> {
+interface TransactionalRemoteMediatorOptions<T> {
   readonly tenantId: string;
   readonly streamKey: string;
   readonly cacheMaxAgeMs?: number;

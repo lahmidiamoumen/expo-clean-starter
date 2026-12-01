@@ -1,5 +1,6 @@
 import { stockItems } from '../../src/modules/stock/data/local/CatalogItem.schema.generated';
-import { createRemoteKeysStore } from '../../src/shared/data/paging/RemoteKeysStore';
+import { createRemoteKeysStore } from '../../src/shared/data/paging/remote/RemoteKeysStore';
+import { purgeTenantRemoteKeys } from '../../src/shared/data/database/purgeTenantRemoteKeys';
 import { stockFixture, tenantId } from '../support/stock';
 
 it('persists a remote key with its downloaded rows in one SQLite transaction', () => {
@@ -39,7 +40,7 @@ it('rolls back the row and remote key together when a page commit fails', () => 
   }
 });
 
-it('clears tenant remote keys when revocation retains the database for evidence', () => {
+it('keeps key cleanup out of stock storage and purges only the revoked tenant at workspace cleanup', () => {
   const fixture = stockFixture();
   try {
     const keys = createRemoteKeysStore(fixture.database);
@@ -51,6 +52,9 @@ it('clears tenant remote keys when revocation retains the database for evidence'
     });
 
     fixture.store.blockActor(undefined, 789);
+    expect(keys.read(ownStream)).toEqual({ cursor: 'own', exhausted: true, updatedAt: 123 });
+
+    purgeTenantRemoteKeys(fixture.database, tenantId);
 
     expect(keys.read(ownStream)).toBeUndefined();
     expect(keys.read(otherStream)).toEqual({ cursor: 'other', exhausted: true, updatedAt: 456 });

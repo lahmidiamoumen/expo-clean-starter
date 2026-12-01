@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useReducer, useSyncExternalStore } from 'react';
 import type { StockRepository, StockState } from '..';
+import type { StockItemView } from '../application/ports/StockRepository';
 import { recordStockAdjustment } from '../application/use-cases/RecordStockAdjustment';
 import type { WindowedListError, WindowedListSnapshot } from '../../../shared/domain/paging';
 
@@ -9,26 +10,24 @@ export type StockIntent =
   | { type: 'retry-list' }
   | { type: 'load-more' };
 
-type Feedback = { error: string; warning: string };
+type Feedback = { readonly kind: 'idle' } | { readonly kind: 'warning' | 'error'; readonly message: string };
 type FeedbackAction = { type: 'adjustment-succeeded'; warning: string } | { type: 'adjustment-failed'; error: string };
 
 function reduceFeedback(state: Feedback, action: FeedbackAction): Feedback {
   switch (action.type) {
     case 'adjustment-succeeded':
-      return { error: '', warning: action.warning };
+      return { kind: 'warning', message: action.warning };
     case 'adjustment-failed':
-      return { error: action.error, warning: '' };
+      return { kind: 'error', message: action.error };
   }
 }
-
-const emptyPage: WindowedListSnapshot<StockState['items'][number]> = { items: [], hasMore: false, error: null };
 
 export type ListFooterState =
   | { readonly kind: 'hidden' }
   | { readonly kind: 'error'; readonly error: WindowedListError }
   | { readonly kind: 'end' };
 
-function selectListFooter(page: WindowedListSnapshot<StockState['items'][number]>): ListFooterState {
+function selectListFooter(page: WindowedListSnapshot<StockItemView>): ListFooterState {
   if (page.error) return { kind: 'error', error: page.error };
   if (!page.hasMore && page.items.length > 0) return { kind: 'end' };
   return { kind: 'hidden' };
@@ -38,11 +37,11 @@ export function useStockViewModel(repository: StockRepository) {
   const subscribe = useCallback((callback: () => void) => repository.subscribe(callback), [repository]);
   const snapshot = useCallback(() => repository.snapshot(), [repository]);
   const state: StockState = useSyncExternalStore(subscribe, snapshot);
-  const source = useMemo(() => repository.observeCatalog?.(''), [repository]);
-  const subscribePage = useCallback((listener: () => void) => source?.subscribe(listener) ?? (() => {}), [source]);
-  const snapshotPage = useCallback(() => source?.getSnapshot() ?? emptyPage, [source]);
+  const source = useMemo(() => repository.observeCatalog(''), [repository]);
+  const subscribePage = useCallback((listener: () => void) => source.subscribe(listener), [source]);
+  const snapshotPage = useCallback(() => source.getSnapshot(), [source]);
   const page = useSyncExternalStore(subscribePage, snapshotPage);
-  const [feedback, reduce] = useReducer(reduceFeedback, { error: '', warning: '' });
+  const [feedback, reduce] = useReducer(reduceFeedback, { kind: 'idle' } as Feedback);
 
   const runAdjustment = useCallback(
     async (itemId: string, delta: number, operationId?: string) => {
@@ -77,10 +76,10 @@ export function useStockViewModel(repository: StockRepository) {
           return;
         }
         case 'load-more':
-          source?.loadMore();
+          source.loadMore();
           return;
         case 'retry-list':
-          source?.retry();
+          source.retry();
           return;
       }
     },
@@ -88,11 +87,11 @@ export function useStockViewModel(repository: StockRepository) {
   );
 
   return {
-    state: source ? { ...state, items: page.items } : state,
+    state: { ...state, items: page.items },
     page,
     listFooter: selectListFooter(page),
-    error: feedback.error,
-    warning: feedback.warning,
+    error: feedback.kind === 'error' ? feedback.message : '',
+    warning: feedback.kind === 'warning' ? feedback.message : '',
     dispatch,
     adjust: runAdjustment,
   };

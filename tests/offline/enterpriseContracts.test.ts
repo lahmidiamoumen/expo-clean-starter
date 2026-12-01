@@ -53,7 +53,7 @@ it('reports a conflicting reuse of an operation ID as a domain error', async () 
       ok: false,
       error: 'id-reused',
     });
-    expect(fixture.repository.snapshot().items[0]?.pending).toBe(1);
+    expect(fixture.store.item(itemId)?.pending).toBe(1);
   } finally {
     fixture.close();
   }

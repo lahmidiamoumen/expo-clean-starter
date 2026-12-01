@@ -77,7 +77,7 @@ it('keeps conflicting idempotency payloads for review', async () => {
     await f.source.push({ ...operation, delta: 2 });
     await new StockSyncEngine(f.store, f.source).synchronize();
     expect(f.store.reviewReport()).toHaveLength(1);
-    expect(f.repository.snapshot().items[0]?.onHand).toBe(-1);
+    expect(f.repository.item(itemId)?.onHand).toBe(-1);
   } finally {
     f.close();
   }
@@ -107,7 +107,7 @@ it('waits for an in-flight sync and leaves its unacknowledged operation replayab
     f.source.push = original;
     await new StockSyncEngine(f.store, f.source).synchronize();
     expect(f.repository.snapshot().pending).toBe(0);
-    expect(f.repository.snapshot().items[0]?.onHand).toBe(1);
+    expect(f.repository.item(itemId)?.onHand).toBe(1);
   } finally {
     f.close();
   }
@@ -120,7 +120,7 @@ it('retains unresolved writes when snapshot compaction is attempted', async () =
       applySnapshot(f.database, tenantId, { cursor: 10, items: [], balances: [], serverTime: Date.now() }),
     ).toThrow('Unresolved outbox');
     expect(f.store.count('pending')).toBe(1);
-    expect(f.repository.snapshot().items[0]?.onHand).toBe(1);
+    expect(f.repository.item(itemId)?.onHand).toBe(1);
   } finally {
     f.close();
   }

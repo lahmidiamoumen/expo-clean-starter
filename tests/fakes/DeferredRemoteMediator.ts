@@ -3,7 +3,7 @@ import type {
   RemoteLoadType,
   RemoteMediator,
   RemotePageResult,
-} from '../../src/shared/data/paging/RemoteMediator';
+} from '../../src/shared/data/paging/remote/RemoteMediator';
 
 export class DeferredRemoteMediator implements RemoteMediator {
   calls = 0;

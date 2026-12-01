@@ -76,3 +76,21 @@ it('uses one catalog query per invalidation and does not publish an unchanged sn
     f.close();
   }
 });
+
+it('keeps catalog rows and pagination state in the observable list, not repository state', () => {
+  const f = stockFixture();
+  try {
+    const list = f.repository.observeCatalog('');
+    const stop = list.subscribe(() => {});
+    const repositoryState = f.repository.snapshot() as unknown as Record<string, unknown>;
+
+    expect(repositoryState).not.toHaveProperty('items');
+    expect(repositoryState).not.toHaveProperty('hasMore');
+    expect(repositoryState).not.toHaveProperty('page');
+    expect(list.getSnapshot()).toHaveProperty('items');
+    expect(list.getSnapshot()).toHaveProperty('hasMore');
+    stop();
+  } finally {
+    f.close();
+  }
+});

@@ -1,5 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
-import type { LocalDatabase } from '../database/types';
+import type { LocalDatabase } from '../../database/types';
 import { remoteKeys } from './remoteKeys.schema';
 
 export interface RemoteKeyRecord {

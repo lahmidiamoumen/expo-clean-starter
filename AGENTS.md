@@ -9,6 +9,7 @@ Report the failed command accurately when a required service is unavailable.
 - Cross-feature imports use index.ts. index.ts exposes domain/application only.
 - ui.ts exposes presentation. Only the app shell, routes and composition-root consume it.
 - Shared code imports no feature. The composition root chooses concrete adapters.
+- Keep optional remote paging tools under src/shared/data/paging/remote; do not add them to default FeatureContext or generated features.
 - Presentation consumes use cases and view data. Keep SDK and database queries in data.
 - Use generic Result<T,E> with feature-owned errors.
 - Keep data scoped to a verified tenant membership. Enforce it in the database.

@@ -1,7 +1,7 @@
 ﻿import { eq } from 'drizzle-orm';
 import { stockItems } from '../../src/modules/stock/data/local/CatalogItem.schema.generated';
-import { createRemoteKeysStore } from '../../src/shared/data/paging/RemoteKeysStore';
-import { createTransactionalRemoteMediator } from '../../src/shared/data/paging/createTransactionalRemoteMediator';
+import { createRemoteKeysStore } from '../../src/shared/data/paging/remote/RemoteKeysStore';
+import { createTransactionalRemoteMediator } from '../../src/shared/data/paging/remote/createTransactionalRemoteMediator';
 import { stockFixture, tenantId } from '../support/stock';
 
 it('loads the persisted cursor and commits rows with each cursor in one transaction', async () => {

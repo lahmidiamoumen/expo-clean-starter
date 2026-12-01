@@ -7,6 +7,7 @@ import type { FeatureContext, FeatureFactory, FeatureRuntime } from './features'
 import { count, eq } from 'drizzle-orm';
 import { outbox } from '../shared/data/sync/outbox.schema';
 import type { LocalDatabase } from '../shared/data/database/types';
+import { purgeTenantRemoteKeys } from '../shared/data/database/purgeTenantRemoteKeys';
 
 function hasUnresolvedWork(database: LocalDatabase, tenantId: string) {
   return (database.select({ total: count() }).from(outbox).where(eq(outbox.tenantId, tenantId)).get()?.total ?? 0) > 0;
@@ -18,6 +19,7 @@ async function finishRevoked(
   tenantId: string,
 ) {
   await Promise.allSettled(runtimes.map((runtime) => Promise.resolve(runtime.close())));
+  purgeTenantRemoteKeys(database.database, tenantId);
   if (hasUnresolvedWork(database.database, tenantId)) database.close();
   else await database.destroy();
 }

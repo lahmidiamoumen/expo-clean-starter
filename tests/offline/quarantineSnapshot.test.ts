@@ -20,8 +20,8 @@ it.each(['undecided', 'approved', 'rejected'] as const)(
       await new StockSyncEngine(f.store, f.source).synchronize();
       const state = f.repository.snapshot();
       expect(state.status).toBe('online');
-      expect(state.items[0]?.onHand).toBe(outcome === 'rejected' ? 0 : 5);
-      expect(state.items[0]?.pending).toBe(outcome === 'undecided' ? 5 : 0);
+      expect(f.repository.item(itemId)?.onHand).toBe(outcome === 'rejected' ? 0 : 5);
+      expect(f.store.item(itemId)?.pending ?? 0).toBe(outcome === 'undecided' ? 5 : 0);
       expect(state.quarantined).toBe(outcome === 'undecided' ? 1 : 0);
       expect(f.store.metadata().cursor).toBeGreaterThanOrEqual(1);
     } finally {

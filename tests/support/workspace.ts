@@ -4,9 +4,15 @@ import { Text } from 'react-native';
 import { createElement } from 'react';
 export function workspaceFixture() {
   const close = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
-  const state = { page: 0, hasMore: false, items: [], pending: 0, quarantined: 0, status: 'offline', readOnly: false };
+  const state = { pending: 0, quarantined: 0, status: 'offline', readOnly: false };
+  const listSnapshot = { items: [], hasMore: false, error: null };
   const stock: StockRepository = {
-    setPage: jest.fn(),
+    observeCatalog: () => ({
+      getSnapshot: () => listSnapshot,
+      subscribe: () => () => {},
+      loadMore: () => {},
+      retry: () => {},
+    }),
     item: () => ({ onHand: 0, active: true }),
     subscribe: () => () => {},
     snapshot: () => state,

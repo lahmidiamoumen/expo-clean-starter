@@ -14,7 +14,7 @@ it('acknowledges only the stock outbox entry when another feature uses the same 
     if (!receipt.ok) throw new Error('Expected a movement receipt');
     applyChanges(f.database, tenantId, [{ kind: 'movement', seq: receipt.value.seq, movement: receipt.value }]);
     f.store.changed();
-    expect(f.repository.snapshot().items[0]?.onHand).toBe(3);
+    expect(f.repository.item(itemId)?.onHand).toBe(3);
     expect(f.store.count('pending')).toBe(0);
     expect(f.native.prepare('SELECT kind FROM outbox WHERE operation_id=?').all(operation.operationId)).toEqual([
       { kind: 'notes.update.v1' },
@@ -37,7 +37,7 @@ it('retains unparseable revoked evidence without automatic expiry', async () => 
     const engine = new StockSyncEngine(f.store, f.source, undefined, () => now);
     expect(await engine.synchronize()).toBe('pending');
     expect(f.store.reviewReport()).toEqual([expect.objectContaining({ payload: '{damaged', evidenceId: null })]);
-    expect(f.repository.snapshot().items).toEqual([]);
+    expect(f.store.rows()).toEqual([]);
     expect(f.repository.snapshot().readOnly).toBe(true);
     now = expiry - 1;
     expect(await engine.synchronize()).toBe('pending');
