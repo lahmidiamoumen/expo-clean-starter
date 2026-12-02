@@ -1,4 +1,5 @@
 import { stockFixture, tenantId } from '../support/stock';
+import { OutboxStore } from '../../src/shared/data/sync/OutboxStore';
 
 it.each([1, 200])('reads a %i-row inventory page with four indexed queries', (size) => {
   const fixture = stockFixture();
@@ -35,6 +36,31 @@ it('refreshes the catalog once when recording a movement', async () => {
     expect((await fixture.repository.record(fixture.itemId, 1)).ok).toBe(true);
     expect(pages).toHaveBeenCalledTimes(1);
     stop();
+  } finally {
+    fixture.close();
+  }
+});
+
+it('uses the drain index for the tenant-scoped outbox query', async () => {
+  const fixture = stockFixture();
+  try {
+    await fixture.repository.record(fixture.itemId, 1);
+    const prepare = jest.spyOn(fixture.native, 'prepare');
+    const outbox = new OutboxStore(fixture.store.db, tenantId);
+    outbox.pending(
+      'stock.adjustment.v1',
+      (payload) => JSON.parse(payload) as { tenantId: string; operationId: string; actorId: string },
+    );
+    const sql = prepare.mock.calls.map(([statement]) => statement).find((statement) => /outbox/i.test(statement));
+    prepare.mockRestore();
+
+    if (!sql) throw new Error('Outbox query was not observed.');
+    const parameters = Array<null>(sql.match(/\?/g)?.length ?? 0).fill(null);
+    const plan = fixture.native.prepare('EXPLAIN QUERY PLAN ' + sql).all(...parameters);
+    const details = plan.map((row) => String(row.detail));
+
+    expect(details).toEqual(expect.arrayContaining([expect.stringMatching(/SEARCH .* USING .*outbox_drain/i)]));
+    expect(details.some((detail) => /^SCAN /i.test(detail))).toBe(false);
   } finally {
     fixture.close();
   }

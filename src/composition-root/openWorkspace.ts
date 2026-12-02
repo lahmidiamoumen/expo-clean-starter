@@ -1,16 +1,45 @@
 import { openWorkspaceDatabase } from '../shared/data/database/db';
 import { scheduleSync } from '../shared/data/sync/SyncScheduler';
 import * as syncSchema from '../shared/data/sync/outbox.schema';
-import type { Principal } from '../modules/tenancy';
-import type { Workspace } from '../presentation/workspace';
+import { normalizePrincipal, type Principal, type PrincipalInput } from '../shared/domain/Principal';
+import type { Workspace, WorkspaceDiagnostics } from '../presentation/workspace';
 import type { FeatureContext, FeatureFactory, FeatureRuntime } from './features';
-import { count, eq } from 'drizzle-orm';
-import { outbox } from '../shared/data/sync/outbox.schema';
+import { and, count, eq } from 'drizzle-orm';
+import { outbox, syncMetadata, remoteKeys } from '../shared/data/sync/outbox.schema';
 import type { LocalDatabase } from '../shared/data/database/types';
 import { purgeTenantRemoteKeys } from '../shared/data/database/purgeTenantRemoteKeys';
+import { AccessStateSignal } from '../shared/domain/AccessState';
+import { AppVersionGate } from '../shared/domain/AppVersionGate';
+import { localMigrations } from '../shared/data/database/migrations.generated';
 
-function hasUnresolvedWork(database: LocalDatabase, tenantId: string) {
-  return (database.select({ total: count() }).from(outbox).where(eq(outbox.tenantId, tenantId)).get()?.total ?? 0) > 0;
+const safeSyncStatuses = new Set([
+  'online',
+  'offline',
+  'syncing',
+  'invalid-response',
+  'integrity-error',
+  'storage-unavailable',
+  'access-denied',
+  'session-expired',
+  'role-downgraded',
+  'revoked',
+  'revoked-evidence-pending',
+  'revoked-evidence-rejected',
+  'cursor-expired',
+  'unavailable',
+  'request-failed',
+  'id-reused',
+  'invalid-operation',
+]);
+
+function unresolvedWork(database: LocalDatabase, tenantId: string) {
+  const countState = (state: 'pending' | 'quarantined') =>
+    database
+      .select({ total: count() })
+      .from(outbox)
+      .where(and(eq(outbox.tenantId, tenantId), eq(outbox.state, state)))
+      .get()?.total ?? 0;
+  return { pending: countState('pending'), quarantined: countState('quarantined') };
 }
 
 async function finishRevoked(
@@ -20,7 +49,8 @@ async function finishRevoked(
 ) {
   await Promise.allSettled(runtimes.map((runtime) => Promise.resolve(runtime.close())));
   purgeTenantRemoteKeys(database.database, tenantId);
-  if (hasUnresolvedWork(database.database, tenantId)) database.close();
+  const work = unresolvedWork(database.database, tenantId);
+  if (work.pending + work.quarantined > 0) database.close();
   else await database.destroy();
 }
 
@@ -29,6 +59,10 @@ async function synchronizeRuntimes(runtimes: FeatureRuntime[]) {
     runtimes.map((runtime) => Promise.resolve().then(() => runtime.synchronize())),
   );
   if (results.some((result) => result.status === 'fulfilled' && result.value === 'revoked')) return 'revoked';
+  if (results.some((result) => result.status === 'fulfilled' && result.value === 'access_revoked'))
+    return 'access_revoked';
+  if (results.some((result) => result.status === 'fulfilled' && result.value === 'reauth_required'))
+    return 'reauth_required';
   const failed = results.find((result) => result.status === 'rejected');
   if (failed?.status === 'rejected') throw failed.reason;
   return results.every((result) => result.status === 'fulfilled' && result.value === 'idle') ? 'idle' : 'pending';
@@ -47,72 +81,143 @@ function workspaceSchema(factories: readonly FeatureFactory[]) {
   return schema;
 }
 
-function featureContext(
-  database: LocalDatabase,
-  principal: Principal,
-  verifiedAt: number,
-  requestSync: () => void,
-): FeatureContext {
-  return { database, principal, verifiedAt, requestSync };
+interface SyncControl {
+  request(): void;
+}
+
+interface WorkspaceLifecycleOptions {
+  database: Awaited<ReturnType<typeof openWorkspaceDatabase>>;
+  principal: Principal;
+  runtimes: FeatureRuntime[];
+  accessState: AccessStateSignal;
+  appVersionGate: AppVersionGate;
+  syncControl: SyncControl;
+}
+
+function createWorkspaceSynchronizer(options: {
+  runtimes: FeatureRuntime[];
+  accessState: AccessStateSignal;
+  appVersionGate: AppVersionGate;
+  terminateRevoked: () => Promise<void>;
+}) {
+  return async () => {
+    if (options.accessState.getSnapshot().status === 'reauth_required') return false;
+    if (!(await options.appVersionGate.refresh())) return false;
+    const state = await synchronizeRuntimes(options.runtimes);
+    if (state === 'revoked') {
+      options.accessState.report({ status: 'revoked', reason: 'revoked' });
+      await options.terminateRevoked();
+      return true;
+    }
+    if (state === 'access_revoked') options.accessState.report({ status: 'revoked', reason: 'access-denied' });
+    if (state === 'reauth_required')
+      options.accessState.report({ status: 'reauth_required', reason: 'session-expired' });
+    if (options.accessState.getSnapshot().status !== 'active') return false;
+    return state === 'idle';
+  };
+}
+
+function createWorkspaceDiagnostics(options: {
+  database: LocalDatabase;
+  principal: Principal;
+  appVersionGate: AppVersionGate;
+}): () => WorkspaceDiagnostics {
+  return () => {
+    const sync = options.database
+      .select({ featureId: syncMetadata.featureId, status: syncMetadata.status })
+      .from(syncMetadata)
+      .where(eq(syncMetadata.tenantId, options.principal.tenantId))
+      .all()
+      .map((row) => ({ featureId: row.featureId, status: safeSyncStatuses.has(row.status) ? row.status : 'unknown' }));
+    const counts = unresolvedWork(options.database, options.principal.tenantId);
+    return {
+      appVersion: options.appVersionGate.getCurrentVersion(),
+      schemaVersion: localMigrations.at(-1)?.id ?? 'unknown',
+      appCompatibility: options.appVersionGate.getSnapshot(),
+      pendingOutbox: counts.pending,
+      quarantinedOutbox: counts.quarantined,
+      remoteKeyStreams: options.database.select({ total: count() }).from(remoteKeys).get()?.total ?? 0,
+      sync,
+      lastErrorCode: sync.find((row) => !['online', 'offline', 'syncing'].includes(row.status))?.status ?? null,
+    };
+  };
+}
+
+function createWorkspaceLifecycle({
+  database,
+  principal,
+  runtimes,
+  accessState,
+  appVersionGate,
+  syncControl,
+}: WorkspaceLifecycleOptions): Workspace {
+  let terminal = false;
+  let termination: Promise<void> | null = null;
+  const terminateRevoked = () => {
+    terminal = true;
+    return (termination ??= finishRevoked(database, runtimes, principal.tenantId).catch((error: unknown) => {
+      termination = null;
+      throw error;
+    }));
+  };
+  const synchronize = createWorkspaceSynchronizer({ runtimes, accessState, appVersionGate, terminateRevoked });
+  const runFeatures = async () => (terminal ? true : synchronize());
+  const stopScheduler = scheduleSync(runFeatures);
+  syncControl.request = () => stopScheduler.request();
+  const diagnostics = createWorkspaceDiagnostics({ database: database.database, principal, appVersionGate });
+  let closing: Promise<void> | null = null;
+  return {
+    principal,
+    accessState,
+    appVersionGate,
+    features: runtimes,
+    synchronize: () => runFeatures().then(() => undefined),
+    unresolvedWork: () =>
+      terminal ? { pending: 0, quarantined: 0 } : unresolvedWork(database.database, principal.tenantId),
+    diagnostics,
+    close: () =>
+      (closing ??= (async () => {
+        stopScheduler();
+        if (terminal) await terminateRevoked();
+        else {
+          await Promise.allSettled(runtimes.map((runtime) => Promise.resolve(runtime.close())));
+          database.close();
+        }
+      })().catch((error: unknown) => {
+        closing = null;
+        throw error;
+      })),
+  };
 }
 
 export async function openWorkspace(
-  principal: Principal,
+  principalInput: PrincipalInput,
   verifiedAt: number,
   storage: string | { namespace: string; protectKey: boolean },
   factories: readonly FeatureFactory[],
 ): Promise<Workspace> {
+  const principal = normalizePrincipal(principalInput);
   const { namespace, ...options } = typeof storage === 'string' ? { namespace: storage } : storage;
   const database = await openWorkspaceDatabase(
     workspaceSchema(factories),
     namespace + '_' + principal.userId + '_' + principal.tenantId,
     options,
   );
-  let requestSync = () => {};
-  const runtimeContext = featureContext(database.database, principal, verifiedAt, () => requestSync());
+  const accessState = new AccessStateSignal();
+  const appVersionGate = new AppVersionGate('0.0.0');
+  const syncControl: SyncControl = { request: () => {} };
+  const runtimeContext: FeatureContext = {
+    database: database.database,
+    principal,
+    verifiedAt,
+    accessState,
+    appVersionGate,
+    requestSync: () => syncControl.request(),
+  };
   const runtimes: FeatureRuntime[] = [];
-  let terminal = false;
-  let termination: Promise<void> | null = null;
   try {
     runtimes.push(...factories.map((factory) => factory.open(runtimeContext)));
-    const terminateRevoked = () => {
-      terminal = true;
-      return (termination ??= finishRevoked(database, runtimes, principal.tenantId).catch((error: unknown) => {
-        termination = null;
-        throw error;
-      }));
-    };
-    const runFeatures = async () => {
-      if (terminal) return true;
-      const state = await synchronizeRuntimes(runtimes);
-      if (state === 'revoked') {
-        await terminateRevoked();
-        return true;
-      }
-      return state === 'idle';
-    };
-    const stopScheduler = scheduleSync(runFeatures);
-    requestSync = () => {
-      stopScheduler.request();
-    };
-    let closing: Promise<void> | null = null;
-    return {
-      principal,
-      features: runtimes,
-      synchronize: () => runFeatures().then(() => undefined),
-      close: () =>
-        (closing ??= (async () => {
-          stopScheduler();
-          if (terminal) await terminateRevoked();
-          else {
-            await Promise.allSettled(runtimes.map((runtime) => Promise.resolve(runtime.close())));
-            database.close();
-          }
-        })().catch((error: unknown) => {
-          closing = null;
-          throw error;
-        })),
-    };
+    return createWorkspaceLifecycle({ database, principal, runtimes, accessState, appVersionGate, syncControl });
   } catch (error) {
     await Promise.allSettled(runtimes.map((runtime) => Promise.resolve(runtime.close())));
     database.close();

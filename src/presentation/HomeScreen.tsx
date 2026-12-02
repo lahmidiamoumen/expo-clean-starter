@@ -53,6 +53,7 @@ export function HomeScreen() {
             {session.error}
           </Text>
         )}
+        {session.notice && <Text accessibilityRole="alert">{session.notice}</Text>}
         {content(access)}
       </View>
     </View>

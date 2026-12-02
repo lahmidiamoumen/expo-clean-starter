@@ -17,6 +17,7 @@
     "new:use-case": "node scripts/generate.mjs",
     "new:feature": "node scripts/new-feature.mjs",
     "feature:registry": "node scripts/feature-registry.mjs",
+    "feature:remove:check": "node scripts/remove-feature.mjs --check",
     "test": "jest --runInBand",
     "db:types": "node scripts/database-types.mjs",
     "export:release": "node scripts/release-config.mjs && expo export --platform android --platform ios --max-workers 2 && node scripts/export-size.mjs",

@@ -23,6 +23,7 @@ export function useWorkspaceSession() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const working = useRef(false);
   const live = useWorkspaceCleanup(workspace);
   async function select(membership: Login['memberships'][number]) {
@@ -51,7 +52,13 @@ export function useWorkspaceSession() {
     working.current = true;
     setBusy(true);
     try {
+      const retained = workspace?.unresolvedWork();
       await workspace?.close();
+      if (retained && retained.pending + retained.quarantined > 0) {
+        setNotice(
+          `${String(retained.pending)} pending and ${String(retained.quarantined)} quarantined changes remain saved in encrypted local storage.`,
+        );
+      } else setNotice('');
       if (signOut) {
         await login?.close();
         setLogin(null);
@@ -64,5 +71,5 @@ export function useWorkspaceSession() {
       if (live.current) setBusy(false);
     }
   }
-  return { login, workspace, busy, error, setLogin, select, close };
+  return { login, workspace, busy, error, notice, setLogin, select, close };
 }

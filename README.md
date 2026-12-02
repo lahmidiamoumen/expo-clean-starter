@@ -136,6 +136,14 @@ budget is exhausted. `online` means a catch-up poll found no further work at tha
 Outbox entries have a feature/version discriminator and a durable enqueue sequence. A malformed
 stock payload is quarantined individually. Other feature kinds are left for their registered owner.
 
+Authenticated Supabase workspaces check `public.app_compatibility` before syncing. Maintain its
+`minimum_version` with a service-role database operation when a release requires older clients to
+stop syncing. The check runs in the background: cached reads and queued local writes remain
+available, while an incompatible client pauses uploads and shows the queued count. A failed network
+check does not block workspace startup or local reads. Development, staging and support users can
+open the Diagnostics screen and explicitly share a summary that excludes user IDs, tenant IDs,
+operation payloads and remote cursors.
+
 Remote writes verify actor identity, tenant membership, field validity and a canonical payload hash.
 The idempotency key is (tenant_id, operation_id). A transactional counter row orders changes until
 commit. Client reconciliation applies each pulled page and its cursor atomically. Receipts and pull

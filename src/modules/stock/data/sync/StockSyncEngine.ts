@@ -6,25 +6,29 @@ import type { RemoteStockSource } from '../remote/RemoteStockSource';
 import type { ErrorReporter } from '../../../../shared/domain/ErrorReporter';
 import { reportError } from '../../../../shared/data/reportError';
 import type { EvidenceReason } from '../remote/RemoteStockSource';
+import type { AccessStateReporter } from '../../../../shared/domain/AccessState';
 import { isIntegrityFailure } from '../../../../shared/data/database/integrity';
 import { OutboxStore } from '../../../../shared/data/sync/OutboxStore';
 import { OutboxSyncRunner } from '../../../../shared/data/sync/OutboxSyncRunner';
 import { stockOperationKind } from '../stockProtocol';
 import { readAdjustment } from '../local/stock.mapper';
-
-type SyncState = 'idle' | 'pending' | 'revoked';
+import { recoverStockAccess, reportStockAccessError, type SyncState } from './accessState';
 
 export class StockSyncEngine {
   private running: Promise<SyncState> | null = null;
   private stopped = false;
   private halted = false;
   private readonly uploader: OutboxSyncRunner;
+  private readonly now: () => number;
+  private readonly accessState?: AccessStateReporter;
   constructor(
     private readonly store: StockLocalStore,
     private readonly source: RemoteStockSource,
     private readonly report: ErrorReporter = reportError,
-    private readonly now = Date.now,
+    runtime: (() => number) | { now?: () => number; accessState?: AccessStateReporter } = {},
   ) {
+    this.now = typeof runtime === 'function' ? runtime : (runtime.now ?? Date.now);
+    this.accessState = typeof runtime === 'function' ? undefined : runtime.accessState;
     this.uploader = new OutboxSyncRunner(store.db, store.tenantId, new OutboxStore(store.db, store.tenantId), () =>
       store.changed(),
     );
@@ -53,6 +57,8 @@ export class StockSyncEngine {
   private state(): SyncState {
     const status = this.store.metadata().status;
     if (status === 'revoked') return 'revoked';
+    if (status === 'session-expired') return 'reauth_required';
+    if (status === 'access-denied' || status === 'role-downgraded') return 'access_revoked';
     return status === 'online' ? 'idle' : 'pending';
   }
   private async submitEvidence() {
@@ -65,6 +71,7 @@ export class StockSyncEngine {
       const result = await this.source.submitEvidence(row.operation, row.reason as EvidenceReason);
       if (this.stopped) return false;
       if (!result.ok) {
+        reportStockAccessError(this.accessState, result.error);
         this.store.evidenceFailed(
           row.operation.operationId,
           this.now(),
@@ -94,14 +101,22 @@ export class StockSyncEngine {
       decode: readAdjustment,
       upload: async (operation) => {
         const response = await this.source.push(operation);
-        if (this.stopped) return { type: 'retry', error: 'stopped' };
         if (response.ok) {
           this.store.verified(response.value.serverTime, this.now());
-          return { type: 'ok', receipt: response.value };
+          return { type: 'accepted', receipt: response.value };
         }
-        if (['revoked', 'id-reused', 'invalid-operation'].includes(response.error))
-          return { type: 'rejected', code: response.error, reason: response.error };
-        return { type: 'retry', error: response.error };
+        if (
+          response.error === 'revoked' ||
+          response.error === 'session-expired' ||
+          response.error === 'access-denied'
+        ) {
+          reportStockAccessError(this.accessState, response.error);
+          return { type: 'access_denied', code: response.error, reason: response.error };
+        }
+        if (response.error === 'id-reused' || response.error === 'invalid-operation') {
+          return { type: 'durably_rejected', code: response.error, reason: response.error };
+        }
+        return { type: 'retryable_failure', code: response.error, reason: response.error };
       },
       accepted: (transaction, _operation, receipt) => {
         applyAcceptedMovement(transaction, this.store.tenantId, {
@@ -122,21 +137,25 @@ export class StockSyncEngine {
           )
           .run();
       },
-      stopAfterReject: (code) => code === 'revoked',
-      shouldStop: () => this.stopped,
+      shouldStop: () =>
+        this.stopped ||
+        (this.accessState?.getSnapshot().status !== undefined && this.accessState.getSnapshot().status !== 'active'),
     });
-    if (result.type === 'rejected' && result.code === 'revoked') {
-      this.store.blockActor(result.operation.actorId, this.now());
-      await this.submitEvidence();
+    if (result.type === 'access_denied') {
+      if (result.code === 'revoked') {
+        this.accessState?.report({ status: 'revoked', reason: 'revoked' });
+        this.store.blockActor(result.operation.actorId, this.now());
+        await this.submitEvidence();
+      } else {
+        this.store.status(result.code);
+      }
       return false;
     }
-    if (result.type === 'retry') this.store.status(result.error);
+    if (result.type === 'retryable_failure') this.store.status(result.code);
     return result.type === 'drained';
   }
-  private unresolved() {
-    return this.store.count('pending');
-  }
   private async revoked() {
+    this.accessState?.report({ status: 'revoked', reason: 'revoked' });
     this.store.blockActor(undefined, this.now());
     await this.submitEvidence();
     return false;
@@ -146,11 +165,13 @@ export class StockSyncEngine {
       const permission = await this.source.canWrite();
       if (this.stopped) return false;
       if (!permission.ok) {
+        reportStockAccessError(this.accessState, permission.error);
         this.store.status(permission.error);
         return false;
       }
       if (!permission.value) {
         this.store.blockWrites();
+        this.accessState?.report({ status: 'revoked', reason: 'membership-removed' });
       }
     }
     this.store.verified(serverTime, this.now());
@@ -163,6 +184,7 @@ export class StockSyncEngine {
     );
     if (this.stopped) return false;
     if (!snapshot.ok) {
+      reportStockAccessError(this.accessState, snapshot.error);
       if (snapshot.error === 'revoked') return this.revoked();
       this.store.status(snapshot.error);
       return false;
@@ -172,7 +194,7 @@ export class StockSyncEngine {
       this.store.status('invalid-response');
       return false;
     }
-    if (this.unresolved() !== 0) return false;
+    if (this.store.count('pending') !== 0) return false;
     const reconciled = new Set(snapshot.value.operations?.map((row) => row.operationId));
     if (this.store.reviewReport().some((row) => !reconciled.has(row.operationId))) {
       this.store.status('invalid-response');
@@ -185,7 +207,8 @@ export class StockSyncEngine {
     const page = await this.source.pull(cursor);
     if (this.stopped) return false;
     if (!page.ok) {
-      if (page.error === 'cursor-expired' && this.unresolved() === 0) return this.receiveSnapshot(cursor);
+      reportStockAccessError(this.accessState, page.error);
+      if (page.error === 'cursor-expired' && this.store.count('pending') === 0) return this.receiveSnapshot(cursor);
       if (page.error === 'revoked') return this.revoked();
       this.store.status(page.error);
       return false;
@@ -203,10 +226,20 @@ export class StockSyncEngine {
         .where(eq(stockMovements.tenantId, this.store.tenantId))
         .get()?.n ?? 0;
     const needsSnapshot =
-      (metadata.cursor === 0 || ledgerSize > 1000) && this.unresolved() === 0 && this.store.count('quarantined') === 0;
+      (metadata.cursor === 0 || ledgerSize > 1000) &&
+      this.store.count('pending') === 0 &&
+      this.store.count('quarantined') === 0;
     return needsSnapshot ? this.receiveSnapshot(metadata.cursor) : this.receivePage(metadata.cursor);
   }
   private async perform(): Promise<SyncState> {
+    const savedStatus = this.store.metadata().status;
+    const accessRecovery = await recoverStockAccess(
+      this.accessState,
+      savedStatus,
+      () => this.submitEvidence(),
+      () => this.state(),
+    );
+    if (accessRecovery) return accessRecovery;
     this.store.status('syncing');
     if (!(await this.submitEvidence())) return this.state();
     for (let batch = 0; batch < 20 && !this.stopped; batch++) {

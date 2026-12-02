@@ -4,8 +4,3 @@ export interface Membership {
   readonly name: string;
   readonly role: Role;
 }
-export interface Principal {
-  readonly userId: string;
-  readonly tenantId: string;
-  readonly role: Role;
-}

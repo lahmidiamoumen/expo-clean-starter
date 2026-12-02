@@ -1,39 +1,51 @@
 import { createWindowedList } from '../../../shared/data/paging/createWindowedList';
 import { failure, success } from '../../../shared/domain/Result';
-import type { Principal } from '../../tenancy';
+import { normalizePrincipal, type PrincipalInput } from '../../../shared/domain/Principal';
 import { offlineAccess } from '../../tenancy';
 import { adjustmentSchema } from './local/stock.mapper';
 import type { StockItemView, StockRepository, StockState } from '../application/ports/StockRepository';
 import type { StockLocalStore } from './local/StockLocalStore';
 import { reportError } from '../../../shared/data/reportError';
+import type { AccessStateReader } from '../../../shared/domain/AccessState';
 
 export class OfflineFirstStockRepository implements StockRepository {
   private current: StockState;
   private locked = false;
   private readonly unsubscribe: () => void;
+  private readonly principal: ReturnType<typeof normalizePrincipal>;
   constructor(
     private readonly store: StockLocalStore,
-    private readonly principal: Principal,
+    principalInput: PrincipalInput,
     private readonly id: () => string,
-    private readonly runtime: { now?: () => number; requestSync?: () => void } = {},
+    private readonly runtime: { now?: () => number; requestSync?: () => void; accessState?: AccessStateReader } = {},
   ) {
-    if (store.tenantId !== principal.tenantId) throw new Error('Wrong tenant binding.');
+    this.principal = normalizePrincipal(principalInput);
+    if (store.tenantId !== this.principal.tenantId) throw new Error('Wrong tenant binding.');
     this.current = this.read();
     const changed = () => {
       this.current = this.read();
       for (const listener of this.listeners) listener();
     };
     store.listeners.add(changed);
-    this.unsubscribe = () => store.listeners.delete(changed);
+    const unsubscribeAccess = runtime.accessState?.subscribe(changed) ?? (() => {});
+    this.unsubscribe = () => {
+      store.listeners.delete(changed);
+      unsubscribeAccess();
+    };
   }
   private readonly listeners = new Set<() => void>();
+  private hasAccess() {
+    const state = this.runtime.accessState?.getSnapshot();
+    return state === undefined || state.status === 'active';
+  }
   private isReadOnly(metadata: ReturnType<StockLocalStore['metadata']>, now: number) {
     return (
       this.locked ||
+      !this.hasAccess() ||
       metadata.blocked ||
       metadata.clockBlocked ||
       now < metadata.lastSeenAt ||
-      this.principal.role === 'staff' ||
+      this.principal.roles.includes('staff') ||
       offlineAccess(metadata.verifiedAt, now) === 'read-only' ||
       metadata.status === 'integrity-error' ||
       metadata.status.startsWith('revoked')
@@ -42,6 +54,7 @@ export class OfflineFirstStockRepository implements StockRepository {
   private read(): StockState {
     const metadata = this.store.metadata();
     const now = (this.runtime.now ?? Date.now)();
+    const accessState = this.runtime.accessState?.getSnapshot();
     const quarantined = this.store.count('quarantined');
     return {
       pending: this.store.count('pending'),
@@ -59,7 +72,7 @@ export class OfflineFirstStockRepository implements StockRepository {
                 canDismiss: entry.evidenceId !== null && metadata.revokedAt === null && !this.isReadOnly(metadata, now),
               })),
       readOnly: this.isReadOnly(metadata, now),
-      status: metadata.status,
+      status: accessState && accessState.status !== 'active' ? accessState.status : metadata.status,
     };
   }
   item(itemId: string) {
@@ -90,7 +103,7 @@ export class OfflineFirstStockRepository implements StockRepository {
     };
   }
   record(itemId: string, delta: number, operationId?: string) {
-    if (this.locked) return Promise.resolve(failure('read-only'));
+    if (this.locked || !this.hasAccess()) return Promise.resolve(failure('read-only'));
     try {
       return Promise.resolve(this.recordLocal(itemId, delta, operationId));
     } catch {

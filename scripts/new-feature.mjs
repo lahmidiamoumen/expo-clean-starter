@@ -85,7 +85,7 @@ export class ${name}LocalStore {
     base + '/data/remote/Remote' + name + 'Source.ts',
     `import type { Result } from '../../../../shared/domain/Result';
 import type { ${event} } from '../../domain/${event}.generated';
-export interface Remote${name}Source { push(operation: ${event}): Promise<Result<void,'unavailable'|'rejected'>> }`,
+export interface Remote${name}Source { push(operation: ${event}): Promise<Result<void,'unavailable'|'rejected'|'access-denied'|'session-expired'>> }`,
   ],
   [
     base + '/data/remote/InMemory' + name + 'Source.ts',
@@ -100,23 +100,24 @@ export class InMemory${name}Source implements Remote${name}Source {
     base + '/data/OfflineFirst' + name + 'Repository.ts',
     `import { createWindowedList } from '../../../shared/data/paging/createWindowedList';
 import { failure, success } from '../../../shared/domain/Result';
-import type { Principal } from '../../tenancy';
+import type { AccessStateReader } from '../../../shared/domain/AccessState';
+import type { PrincipalInput } from '../../../shared/domain/Principal';
 import type { ${name}Item, ${name}Repository, ${name}State } from '../application/ports/${name}Repository';
 import type { ${name}LocalStore } from './local/${name}LocalStore';
 import { reportError } from '../../../shared/data/reportError';
 export class OfflineFirst${name}Repository implements ${name}Repository {
   private locked=false; private readonly listeners=new Set<() => void>(); private readonly release:()=>void; private current:${name}State;
-  constructor(private readonly store:${name}LocalStore,private readonly principal:Principal,private readonly makeId:()=>string,private readonly runtime:{now?:()=>number;requestSync?:()=>void}={}) {
-    this.current=this.read();const changed=()=>{this.current=this.read();for(const listener of this.listeners)listener();};store.listeners.add(changed);this.release=()=>store.listeners.delete(changed);
+  constructor(private readonly store:${name}LocalStore,private readonly principal:PrincipalInput,private readonly makeId:()=>string,private readonly runtime:{now?:()=>number;requestSync?:()=>void;accessState?:AccessStateReader}={}) {
+    this.current=this.read();const changed=()=>{this.current=this.read();for(const listener of this.listeners)listener();};store.listeners.add(changed);const unsubscribeAccess=runtime.accessState?.subscribe(changed)??(()=>{});this.release=()=>{store.listeners.delete(changed);unsubscribeAccess();};
   }
   observeItems(pageSize = 50) {
     return createWindowedList<${name}Item>({ pageSize, getKey: item => item.operationId, queryWindow: limit => this.store.rows(limit).map(row => ({ operationId: row.operationId, text: row.text, pending: row.state === 'pending' })), subscribeTable: notify => this.subscribe(notify) });
   }
-  private read():${name}State{return{pending:this.store.count(),status:this.store.status()};}
+  private read():${name}State{return{pending:this.store.count(),status:this.runtime.accessState?.getSnapshot().status==='active'?this.store.status():this.runtime.accessState?.getSnapshot().status??this.store.status()};}
   snapshot(){return this.current;}
   subscribe(listener:()=>void){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
   append(text: string, operationId: string) {
-    if (this.locked) return Promise.resolve(failure('read-only' as const));
+    if (this.locked || (this.runtime.accessState && this.runtime.accessState.getSnapshot().status !== 'active')) return Promise.resolve(failure('read-only' as const));
     try {
       const result = this.store.append({
         tenantId: this.principal.tenantId, actorId: this.principal.userId,
@@ -142,6 +143,8 @@ export class OfflineFirst${name}Repository implements ${name}Repository {
     `import { and, eq } from 'drizzle-orm';
 import { OutboxStore } from '../../../../shared/data/sync/OutboxStore';
 import { OutboxSyncRunner } from '../../../../shared/data/sync/OutboxSyncRunner';
+import type { OutboxUploadOutcome } from '../../../../shared/domain/OutboxOutcome';
+import type { AccessStateReporter } from '../../../../shared/domain/AccessState';
 import { ${camel}Events } from '../local/${event}.schema.generated';
 import type { ${event} } from '../../domain/${event}.generated';
 import type { ${name}LocalStore } from '../local/${name}LocalStore';
@@ -157,7 +160,7 @@ function decode(payload: string): ${event} {
 export class ${name}SyncEngine {
   private running: Promise<void> | null = null;
   private readonly runner: OutboxSyncRunner;
-  constructor(private readonly store: ${name}LocalStore, private readonly source: Remote${name}Source) {
+  constructor(private readonly store: ${name}LocalStore, private readonly source: Remote${name}Source, private readonly accessState?: AccessStateReporter) {
     this.runner = new OutboxSyncRunner(store.db, store.tenantId, new OutboxStore(store.db, store.tenantId), () => store.changed());
   }
   synchronize() {
@@ -169,11 +172,15 @@ export class ${name}SyncEngine {
     const result = await this.runner.drain({
       kind: operationKind,
       decode,
-      upload: async (operation) => {
+      upload: async (operation): Promise<OutboxUploadOutcome<void>> => {
         const response = await this.source.push(operation);
-        if (response.ok) return { type: 'ok', receipt: response.value };
-        if (response.error === 'rejected') return { type: 'rejected', code: response.error, reason: response.error };
-        return { type: 'retry', error: response.error };
+        if (response.ok) return { type: 'accepted', receipt: response.value };
+        if (response.error === 'rejected') return { type: 'durably_rejected', code: response.error, reason: response.error };
+        if (response.error === 'session-expired') this.accessState?.report({ status: 'reauth_required', reason: response.error });
+        if (response.error === 'access-denied') this.accessState?.report({ status: 'revoked', reason: response.error });
+        if (response.error === 'access-denied') return { type: 'access_denied', code: response.error, reason: response.error };
+        if (response.error === 'session-expired') return { type: 'access_denied', code: response.error, reason: response.error };
+        return { type: 'retryable_failure', code: response.error, reason: response.error };
       },
       accepted: (transaction, operation) => {
         transaction.update(${camel}Events).set({ state: 'confirmed' }).where(and(eq(${camel}Events.tenantId, operation.tenantId), eq(${camel}Events.operationId, operation.operationId))).run();
@@ -181,9 +188,10 @@ export class ${name}SyncEngine {
       rejected: (transaction, operation) => {
         transaction.update(${camel}Events).set({ state: 'quarantined' }).where(and(eq(${camel}Events.tenantId, operation.tenantId), eq(${camel}Events.operationId, operation.operationId))).run();
       },
+      shouldStop: () => this.accessState?.getSnapshot().status !== undefined && this.accessState.getSnapshot().status !== 'active',
     });
     if (result.type === 'drained') this.store.setStatus('online');
-    else if (result.type === 'retry') this.store.setStatus(result.error);
+    else if (result.type === 'retryable_failure' || result.type === 'access_denied') this.store.setStatus(result.code);
   }
   async stop() { this.runner.stop(); await this.running; }
 }
@@ -229,9 +237,9 @@ export { append${name} } from './application/use-cases/Append${name}';`,
 import { ${name}LocalStore } from '../modules/${kebab}/data/local/${name}LocalStore';import { OfflineFirst${name}Repository } from '../modules/${kebab}/data/OfflineFirst${name}Repository';
 import { ${name}SyncEngine } from '../modules/${kebab}/data/sync/${name}SyncEngine';import { ${name}Screen } from '../modules/${kebab}/ui';
 import { ${camel}Events } from '../modules/${kebab}/data/local/${event}.schema.generated';
-export function create${name}Feature(source:Remote${name}Source):FeatureFactory{return{id:'${kebab}',title:'${name}',schema:{${camel}Events},open({database,principal,verifiedAt,requestSync}){
-  const store=new ${name}LocalStore(database,principal.tenantId);store.initialize(verifiedAt);const repository=new OfflineFirst${name}Repository(store,principal,randomUUID,{requestSync});const engine=new ${name}SyncEngine(store,source);
-  return{id:'${kebab}',title:'${name}',synchronize:async()=>{await engine.synchronize();return store.status()==='online'?'idle':'pending';},close:async()=>{repository.close();await engine.stop();},
+export function create${name}Feature(source:Remote${name}Source):FeatureFactory{return{id:'${kebab}',title:'${name}',schema:{${camel}Events},open({database,principal,verifiedAt,requestSync,accessState}){
+  const store=new ${name}LocalStore(database,principal.tenantId);store.initialize(verifiedAt);const repository=new OfflineFirst${name}Repository(store,principal,randomUUID,{requestSync,accessState});const engine=new ${name}SyncEngine(store,source,accessState);
+  return{id:'${kebab}',title:'${name}',synchronize:async()=>{const access=accessState.getSnapshot().status;if(access==='reauth_required')return 'reauth_required';if(access==='revoked')return 'access_revoked';await engine.synchronize();return store.status()==='online'?'idle':'pending';},close:async()=>{repository.close();await engine.stop();},
     View:props=><${name}Screen repository={repository}{...props}/>};}};}`,
   ],
   [

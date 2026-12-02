@@ -9,7 +9,8 @@ export function preview(): Access {
   const principal = {
     userId: '10000000-0000-4000-8000-000000000001',
     tenantId: '20000000-0000-4000-8000-000000000001',
-    role: 'owner' as const,
+    roles: ['owner'],
+    permissions: [],
   };
   const features = featureRegistrations.map((registration) => registration.preview(principal));
   return {
@@ -26,7 +27,7 @@ export function preview(): Access {
           memberships: [{ tenantId: '20000000-0000-4000-8000-000000000001', name: 'Example workspace', role: 'owner' }],
           close: () => Promise.resolve(),
           async select(membership) {
-            if (membership.tenantId !== principal.tenantId || membership.role !== principal.role)
+            if (membership.tenantId !== principal.tenantId || !principal.roles.includes(membership.role))
               return failure('storage-unavailable');
             try {
               return success(await openWorkspace(principal, Date.now(), namespace, features));

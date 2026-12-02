@@ -1,7 +1,10 @@
 import type { ComponentType } from 'react';
 import type { Identity } from '../modules/auth';
-import type { Membership, Principal } from '../modules/tenancy';
+import type { Membership } from '../modules/tenancy';
 import type { Result } from '../shared/domain/Result';
+import type { AccessStateReader } from '../shared/domain/AccessState';
+import type { Principal } from '../shared/domain/Principal';
+import type { AppVersionGate, AppVersionState } from '../shared/domain/AppVersionGate';
 export interface FeatureViewProps {
   leave: () => void;
   switchWorkspace: () => void;
@@ -10,14 +13,28 @@ export interface WorkspaceFeature {
   readonly id: string;
   readonly title: string;
   readonly View: ComponentType<FeatureViewProps>;
-  synchronize(): Promise<'idle' | 'pending' | 'revoked'>;
+  synchronize(): Promise<'idle' | 'pending' | 'reauth_required' | 'access_revoked' | 'revoked'>;
   close(): Promise<void> | void;
 }
 export interface Workspace {
   features: readonly WorkspaceFeature[];
   principal: Principal;
+  accessState: AccessStateReader;
+  appVersionGate: AppVersionGate;
   synchronize(): Promise<void>;
+  unresolvedWork(): { readonly pending: number; readonly quarantined: number };
+  diagnostics(): WorkspaceDiagnostics;
   close(): Promise<void>;
+}
+export interface WorkspaceDiagnostics {
+  readonly appVersion: string;
+  readonly schemaVersion: string;
+  readonly appCompatibility: AppVersionState;
+  readonly pendingOutbox: number;
+  readonly quarantinedOutbox: number;
+  readonly remoteKeyStreams: number;
+  readonly sync: readonly { readonly featureId: string; readonly status: string }[];
+  readonly lastErrorCode: string | null;
 }
 export interface Login {
   identity: Identity;

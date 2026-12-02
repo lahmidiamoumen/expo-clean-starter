@@ -4,9 +4,8 @@ import { drizzle } from 'drizzle-orm/expo-sqlite';
 import { stockSchema } from '../../src/composition-root/stockSchema';
 import { migrate } from '../../src/shared/data/database/migrate';
 
-/** Real SQLite, executing through Drizzle's Expo driver with its synchronous client protocol. */
-export function openLocal(path = ':memory:') {
-  const native = new DatabaseSync(path);
+/** Adapt Node SQLite to the synchronous client protocol used by Drizzle's Expo driver. */
+export function createTestExpoSqliteClient(native: DatabaseSync): SQLiteDatabase {
   const client = {
     execSync: (sql: string) => native.exec(sql),
     runSync(sql: string, ...values: SQLInputValue[]) {
@@ -36,8 +35,13 @@ export function openLocal(path = ':memory:') {
       };
     },
   };
-  // The facade supplies the exact synchronous operations the Expo Drizzle driver executes.
-  const expo = client as unknown as SQLiteDatabase;
+  return client as unknown as SQLiteDatabase;
+}
+
+/** Real SQLite, executing through Drizzle's Expo driver with its synchronous client protocol. */
+export function openLocal(path = ':memory:') {
+  const native = new DatabaseSync(path);
+  const expo = createTestExpoSqliteClient(native);
   migrate(expo);
   return { database: drizzle(expo, { schema: stockSchema }), native, close: () => native.close() };
 }

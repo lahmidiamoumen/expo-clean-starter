@@ -9,6 +9,12 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      app_compatibility: {
+        Row: { singleton: boolean; minimum_version: string; updated_at: string }
+        Insert: { singleton?: boolean; minimum_version: string; updated_at?: string }
+        Update: { singleton?: boolean; minimum_version?: string; updated_at?: string }
+        Relationships: []
+      }
       membership_history: {
         Row: {
           revoked_at: string | null
@@ -332,6 +338,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_minimum_app_version: { Args: Record<PropertyKey, never>; Returns: string }
       decide_stock_evidence: {
         Args: {
           p_evidence: string

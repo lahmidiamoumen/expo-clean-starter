@@ -9,7 +9,7 @@ export const inventoryExampleRegistration: FeatureRegistration = {
     const source = new InMemoryStockSource(principal.tenantId, principal.userId, [
       { itemId: '30000000-0000-4000-8000-000000000001', name: 'Example item', active: true },
     ]);
-    source.ownerAccess = principal.role === 'owner';
+    source.ownerAccess = principal.roles.includes('owner');
     return createStockFeature(source, source);
   },
   supabase: (client, principal) => {

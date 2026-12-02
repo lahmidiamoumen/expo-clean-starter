@@ -1,11 +1,11 @@
-import type { Principal } from '../modules/tenancy';
+import type { PrincipalInput } from '../shared/domain/Principal';
 import type { RemoteStockSource } from '../modules/stock/data/remote/RemoteStockSource';
 import type { Workspace } from '../presentation/workspace';
 import { openWorkspace } from './openWorkspace';
 import { createStockFeature } from './createStockFeature';
 
 export async function openStock(
-  principal: Principal,
+  principal: PrincipalInput,
   verifiedAt: number,
   source: RemoteStockSource,
   namespace: string,

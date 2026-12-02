@@ -6,6 +6,7 @@ import type { RemoteStockSource } from './RemoteStockSource';
 import { evidenceReceiptSchema, movementReceiptSchema, pageSchema, snapshotPageSchema } from './validation';
 import type { StockSnapshot } from './RemoteStockSource';
 import { reportError } from '../../../../shared/data/reportError';
+import { readFailure } from '../../../../shared/data/supabase/readFailure';
 import { adjustmentSchema } from '../local/stock.mapper';
 import type { z } from 'zod';
 import type { EvidenceReviewRepository } from '../../application/ports/EvidenceReviewRepository';
@@ -19,31 +20,30 @@ export class SupabaseStockSource implements RemoteStockSource, EvidenceReviewRep
   ) {}
   async canWrite() {
     try {
-      const { data, error } = await this.client
+      const { data, error, status } = await this.client
         .from('memberships')
         .select('role')
         .eq('tenant_id', this.tenantId)
         .maybeSingle();
-      if (error) return failure('unavailable');
+      if (error) return failure(error.code === '42501' ? 'unavailable' : readFailure(error.code, status));
       return success(data?.role === 'owner' || data?.role === 'pharmacist');
     } catch {
       return failure('unavailable');
     }
   }
   private async request<T>(
-    call: () => PromiseLike<{ data: unknown; error: { code: string; message: string } | null }>,
+    call: () => PromiseLike<{ data: unknown; error: { code: string; message: string } | null; status: number }>,
     schema: z.ZodType<T>,
   ) {
     try {
-      const { data, error } = await call();
+      const { data, error, status } = await call();
       if (error) {
         if (error.message === 'owner review denied') return failure('access-denied');
         if (error.message === 'revoked') return failure('revoked');
         if (error.message.includes('id-reused')) return failure('id-reused');
         if (error.message.includes('cursor-expired')) return failure('cursor-expired');
         if (error.code === '22023') return failure('invalid-operation');
-        if (error.code.startsWith('PGRST3')) return failure('session-expired');
-        return failure('unavailable');
+        return failure(error.code === '42501' ? 'unavailable' : readFailure(error.code, status));
       }
       const decoded = schema.safeParse(data);
       return decoded.success ? success(decoded.data) : failure('invalid-response');

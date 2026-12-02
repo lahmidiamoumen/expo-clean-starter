@@ -4,6 +4,8 @@ import { SignIn } from '../../src/presentation/SignIn';
 import { HomeScreen } from '../../src/presentation/HomeScreen';
 import { AccessContext } from '../../src/presentation/accessContext';
 import type { Access, Login } from '../../src/presentation/workspace';
+import { WorkspaceScreen } from '../../src/presentation/WorkspaceScreen';
+import { Share } from 'react-native';
 import { workspaceFixture } from '../support/workspace';
 function accessFixture() {
   const { workspace, close } = workspaceFixture();
@@ -62,4 +64,22 @@ it('requires device authentication before rendering protected account data', asy
   await fireEvent.press(screen.getByRole('button', { name: 'Unlock' }));
   expect(unlock).toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+});
+
+it('shows a safe diagnostics summary and exports it only after an explicit action', async () => {
+  const { workspace } = workspaceFixture();
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+  const screen = await render(
+    createElement(WorkspaceScreen, { workspace, leave: jest.fn(), switchWorkspace: jest.fn() }),
+  );
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Diagnostics' }));
+  expect(screen.getByText('Local schema: fixture')).toBeTruthy();
+  expect(screen.getByText('Pending uploads: 0')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Share redacted diagnostics' }));
+
+  const exported = String(share.mock.calls[0]?.[0].message);
+  expect(exported).not.toContain(workspace.principal.userId);
+  expect(exported).not.toContain(workspace.principal.tenantId);
+  share.mockRestore();
 });

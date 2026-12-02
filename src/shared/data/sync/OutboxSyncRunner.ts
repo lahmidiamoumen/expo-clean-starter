@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import type { LocalDatabase } from '../database/types';
+import type { OutboxUploadOutcome } from '../../domain/OutboxOutcome';
 import type { OutboxStore } from './OutboxStore';
 import { outbox } from './outbox.schema';
 
@@ -9,25 +10,19 @@ const OUTBOX_BATCH_SIZE = 50;
 type Transaction = Parameters<Parameters<LocalDatabase['transaction']>[0]>[0];
 type Operation = { readonly tenantId: string; readonly operationId: string; readonly actorId: string };
 
-type UploadDecision<Receipt> =
-  | { readonly type: 'ok'; readonly receipt: Receipt }
-  | { readonly type: 'rejected'; readonly code: string; readonly reason: string }
-  | { readonly type: 'retry'; readonly error: string };
-
 type OutboxRunResult<T> =
   | { readonly type: 'drained' }
   | { readonly type: 'yielded' }
   | { readonly type: 'stopped' }
-  | { readonly type: 'retry'; readonly error: string }
-  | { readonly type: 'rejected'; readonly code: string; readonly operation: T };
+  | { readonly type: 'retryable_failure'; readonly code: string; readonly reason: string }
+  | { readonly type: 'access_denied'; readonly code: string; readonly reason: string; readonly operation: T };
 
 interface OutboxUploadHandler<T extends Operation, Receipt> {
   readonly kind: string;
   readonly decode: (payload: string) => T;
-  readonly upload: (operation: T) => Promise<UploadDecision<Receipt>>;
+  readonly upload: (operation: T) => Promise<OutboxUploadOutcome<Receipt>>;
   readonly accepted: (transaction: Transaction, operation: T, receipt: Receipt) => void;
   readonly rejected: (transaction: Transaction, operation: T, code: string, reason: string) => void;
-  readonly stopAfterReject?: (code: string) => boolean;
   readonly shouldStop?: () => boolean;
 }
 
@@ -45,18 +40,19 @@ export class OutboxSyncRunner {
     return this.stopped || Boolean(handler.shouldStop?.());
   }
 
-  private applyDecision<T extends Operation, Receipt>(
+  private applyOutcome<T extends Operation, Receipt>(
     handler: OutboxUploadHandler<T, Receipt>,
     operation: T,
-    decision: UploadDecision<Receipt>,
+    outcome: OutboxUploadOutcome<Receipt>,
   ): OutboxRunResult<T> | undefined {
-    if (decision.type === 'retry') return decision;
-    if (decision.type === 'rejected') {
+    if (outcome.type === 'retryable_failure') return outcome;
+    if (outcome.type === 'access_denied') return { ...outcome, operation };
+    if (outcome.type === 'durably_rejected') {
       this.db.transaction((transaction) => {
-        handler.rejected(transaction, operation, decision.code, decision.reason);
+        handler.rejected(transaction, operation, outcome.code, outcome.reason);
         transaction
           .update(outbox)
-          .set({ state: 'quarantined', reason: decision.reason })
+          .set({ state: 'quarantined', reason: outcome.reason })
           .where(
             and(
               eq(outbox.tenantId, this.tenantId),
@@ -66,12 +62,10 @@ export class OutboxSyncRunner {
           )
           .run();
       });
-      return handler.stopAfterReject?.(decision.code)
-        ? { type: 'rejected', code: decision.code, operation }
-        : undefined;
+      return undefined;
     }
     this.db.transaction((transaction) => {
-      handler.accepted(transaction, operation, decision.receipt);
+      handler.accepted(transaction, operation, outcome.receipt);
       transaction
         .delete(outbox)
         .where(
@@ -88,9 +82,11 @@ export class OutboxSyncRunner {
 
   private async processOperation<T extends Operation, Receipt>(handler: OutboxUploadHandler<T, Receipt>, operation: T) {
     if (this.shouldStop(handler)) return { result: { type: 'stopped' as const }, committed: false };
-    const decision = await handler.upload(operation);
-    if (this.shouldStop(handler)) return { result: { type: 'stopped' as const }, committed: false };
-    return { result: this.applyDecision(handler, operation, decision), committed: decision.type !== 'retry' };
+    const outcome = await handler.upload(operation);
+    if (this.shouldStop(handler) && outcome.type !== 'access_denied')
+      return { result: { type: 'stopped' as const }, committed: false };
+    const committed = outcome.type === 'accepted' || outcome.type === 'durably_rejected';
+    return { result: this.applyOutcome(handler, operation, outcome), committed };
   }
 
   async drain<T extends Operation, Receipt>(handler: OutboxUploadHandler<T, Receipt>): Promise<OutboxRunResult<T>> {

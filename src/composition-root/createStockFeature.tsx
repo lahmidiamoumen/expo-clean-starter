@@ -20,11 +20,11 @@ export function createStockFeature(
     id: stockFeatureId,
     title: 'Inventory example',
     schema: { stockMovements, stockItems, stockBalances },
-    open({ database, principal, verifiedAt, requestSync }) {
+    open({ database, principal, verifiedAt, requestSync, accessState }) {
       const store = new StockLocalStore(database, principal.tenantId);
       store.initialize(verifiedAt);
-      const repository = new OfflineFirstStockRepository(store, principal, randomUUID, { requestSync });
-      const engine = new StockSyncEngine(store, source);
+      const repository = new OfflineFirstStockRepository(store, principal, randomUUID, { requestSync, accessState });
+      const engine = new StockSyncEngine(store, source, undefined, { accessState });
       const review = async () => {
         await Share.share({
           title: 'Rejected evidence references',
@@ -58,7 +58,7 @@ export function createStockFeature(
               return Promise.resolve();
             }}
             review={review}
-            evidenceReview={principal.role === 'owner' ? evidenceReview : undefined}
+            evidenceReview={principal.roles.includes('owner') ? evidenceReview : undefined}
             {...props}
           />
         ),
