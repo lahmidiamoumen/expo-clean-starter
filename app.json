@@ -4,25 +4,17 @@
     "slug": "expo-architecture-starter",
     "scheme": "expocleanstarter",
     "version": "1.1.0",
+    "userInterfaceStyle": "automatic",
     "plugins": [
       "expo-router",
       "expo-secure-store",
       ["expo-local-authentication", { "faceIDPermission": "Allow this app to unlock protected offline workspaces." }],
-      [
-        "expo-sqlite",
-        {
-          "useSQLCipher": true
-        }
-      ],
+      ["expo-sqlite", { "useSQLCipher": true }],
       "expo-dev-client"
     ],
-    "web": {
-      "bundler": "metro"
-    },
+    "web": { "bundler": "metro" },
     "android": { "package": "com.example.expocleanstarter" },
     "ios": { "bundleIdentifier": "com.example.expocleanstarter" },
-    "updates": {
-      "enabled": false
-    }
+    "updates": { "enabled": false }
   }
 }

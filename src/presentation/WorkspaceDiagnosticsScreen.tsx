@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
-import { Share, ScrollView, Text } from 'react-native';
+import { Share, ScrollView } from 'react-native';
 import type { Workspace } from './workspace';
 import { Action } from '../shared/ui/button';
-import { styles } from '../shared/ui/styles';
+import { UIText } from '../shared/ui/theme';
 
 export function WorkspaceDiagnosticsScreen({ workspace, back }: { workspace: Workspace; back: () => void }) {
   useSyncExternalStore(workspace.appVersionGate.subscribe, workspace.appVersionGate.getSnapshot);
@@ -18,18 +18,18 @@ export function WorkspaceDiagnosticsScreen({ workspace, back }: { workspace: Wor
 
   return (
     <ScrollView>
-      <Text style={styles.heading}>Diagnostics</Text>
-      <Text>App version: {report.appVersion}</Text>
-      <Text>Local schema: {report.schemaVersion}</Text>
-      <Text>Compatibility: {compatibilityText}</Text>
-      <Text>Pending uploads: {report.pendingOutbox}</Text>
-      <Text>Quarantined uploads: {report.quarantinedOutbox}</Text>
-      <Text>Remote key streams: {report.remoteKeyStreams}</Text>
-      <Text>Last sync error: {report.lastErrorCode ?? 'none'}</Text>
+      <UIText variant="heading">Diagnostics</UIText>
+      <UIText>App version: {report.appVersion}</UIText>
+      <UIText>Local schema: {report.schemaVersion}</UIText>
+      <UIText>Compatibility: {compatibilityText}</UIText>
+      <UIText>Pending uploads: {report.pendingOutbox}</UIText>
+      <UIText>Quarantined uploads: {report.quarantinedOutbox}</UIText>
+      <UIText>Remote key streams: {report.remoteKeyStreams}</UIText>
+      <UIText>Last sync error: {report.lastErrorCode ?? 'none'}</UIText>
       {report.sync.map((entry) => (
-        <Text key={entry.featureId}>
+        <UIText key={entry.featureId}>
           {entry.featureId}: {entry.status}
-        </Text>
+        </UIText>
       ))}
       <Action
         label="Share redacted diagnostics"

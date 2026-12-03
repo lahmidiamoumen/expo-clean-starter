@@ -18,6 +18,7 @@ it('keeps its subscription stable, exposes action failures and releases listener
     await result.current.adjust('item', -1);
   });
   expect(result.current.warning).toContain('Negative');
+  expect(result.current.feedbackKind).toBe('warning');
   expect(subscribe).toHaveBeenCalledTimes(1);
   stock.record = () => Promise.resolve({ ok: false, error: 'read-only' });
   await act(async () => {

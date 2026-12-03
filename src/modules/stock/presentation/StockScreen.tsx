@@ -1,9 +1,8 @@
 import { randomUUID } from 'expo-crypto';
 import { useState } from 'react';
-import { FlatList, Text, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 import type { EvidenceReviewRepository, StockRepository } from '..';
 import { Action } from '../../../shared/ui/button';
-import { styles } from '../../../shared/ui/styles';
 import { EvidenceReviewScreen } from './EvidenceReviewScreen';
 import { StockCatalogList } from './StockCatalogList';
 import { StockPagingFooter } from './StockPagingFooter';
@@ -59,15 +58,17 @@ function StockAdjustments({
       ListHeaderComponent={
         <>
           <UIText variant="title">Inventory example</UIText>
-          <Text style={styles.description}>
+          <UIText tone="secondary">
             {vm.state.status} · {vm.state.pending} pending · {vm.state.quarantined} for review
-          </Text>
+          </UIText>
           {vm.state.readOnly && (
             <Banner message="Read-only. Reconnect and verify your membership to record movements." tone="warning" />
           )}
           {vm.state.status === 'session-expired' && <Action label="Sign in again" run={leave} />}
           {vm.error ? <Banner message={vm.error} tone="error" /> : null}
-          {vm.warning ? <Banner message={vm.warning} tone="success" /> : null}
+          {vm.warning ? (
+            <Banner message={vm.warning} tone={vm.feedbackKind === 'warning' ? 'warning' : 'success'} />
+          ) : null}
           {vm.state.items.length === 0 && !vm.page.error ? (
             <EmptyState title="Your catalog is empty." description="Sync after the server catalog is configured." />
           ) : null}
@@ -99,16 +100,16 @@ function QuarantinedOperations({
 }) {
   return operations.map((operation) => (
     <View key={operation.operationId} style={{ gap: 8 }}>
-      <Text style={styles.error}>
+      <UIText tone="danger">
         {operation.itemId} · {operation.delta} · {operation.reason}
-      </Text>
+      </UIText>
       {operation.canDismiss ? (
         <Action
           label="Dismiss movement"
           run={() => void dispatch({ type: 'dismiss-quarantined', operationId: operation.operationId })}
         />
       ) : (
-        <Text>Waiting for server evidence before this can be dismissed.</Text>
+        <UIText>Waiting for server evidence before this can be dismissed.</UIText>
       )}
     </View>
   ));
@@ -126,10 +127,10 @@ function StockRow({
 }) {
   return (
     <View style={{ gap: 8 }}>
-      <Text style={styles.row}>
+      <UIText>
         {item.name} · {item.onHand} on hand · {item.pending} pending
-      </Text>
-      {item.discrepancy && <Text style={styles.error}>Stock discrepancy</Text>}
+      </UIText>
+      {item.discrepancy && <UIText tone="danger">Stock discrepancy</UIText>}
       <Action
         label={'Receive one ' + item.name}
         disabled={readOnly}

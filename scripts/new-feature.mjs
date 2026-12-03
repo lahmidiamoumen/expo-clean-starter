@@ -25,7 +25,10 @@ export function ${camel}Policy(text: string) {
   return value.length > 0 && value.length <= 500 ? success(value) : failure('invalid-entry' as const);
 }`,
   ],
-  [base + '/domain/errors.ts', `export type ${name}Error = 'invalid-entry' | 'id-reused' | 'read-only' | 'storage-unavailable';`],
+  [
+    base + '/domain/errors.ts',
+    `export type ${name}Error = 'invalid-entry' | 'id-reused' | 'read-only' | 'storage-unavailable';`,
+  ],
   [
     base + '/application/ports/' + name + 'Repository.ts',
     `import type { WindowedList } from '../../../../shared/domain/paging';
@@ -214,14 +217,17 @@ export function use${name}ViewModel(repository:${name}Repository){const subscrib
   ],
   [
     base + '/presentation/' + name + 'Screen.tsx',
-    `import { randomUUID } from 'expo-crypto';import { useState } from 'react';import { FlatList,Text,TextInput } from 'react-native';
+    `import { randomUUID } from 'expo-crypto';import { useState } from 'react';import { FlatList,TextInput } from 'react-native';
 import type { ${name}Repository } from '..';import { use${name}ViewModel } from './use${name}ViewModel';
-import { Action } from '../../../shared/ui/Action';import { styles } from '../../../shared/ui/styles';
-export function ${name}Screen({repository,leave,switchWorkspace}:{repository:${name}Repository;leave:()=>void;switchWorkspace:()=>void}){const vm=use${name}ViewModel(repository);const[text,setText]=useState('');return <FlatList data={vm.page.items} onEndReached={()=>void vm.dispatch({type:'load-more'})} keyExtractor={item=>item.operationId} keyboardShouldPersistTaps="handled" ListHeaderComponent={<>
-  <Text style={styles.heading}>${name}</Text><Text style={styles.description}>{vm.state.status} · {vm.state.pending} pending</Text>
-  <TextInput accessibilityLabel="Entry" style={styles.input} value={text} onChangeText={setText}/>{vm.error&&<Text style={styles.error}>{vm.error}</Text>}
+import { Action } from '../../../shared/ui/button';import { UIText, useTheme } from '../../../shared/ui/theme';
+function ${name}ListItem({ item }: { item: { readonly text: string; readonly pending: boolean } }) {
+  return <UIText>{item.text}{item.pending ? ' · pending' : ''}</UIText>;
+}
+export function ${name}Screen({repository,leave,switchWorkspace}:{repository:${name}Repository;leave:()=>void;switchWorkspace:()=>void}){const vm=use${name}ViewModel(repository);const theme=useTheme();const[text,setText]=useState('');return <FlatList data={vm.page.items} onEndReached={()=>void vm.dispatch({type:'load-more'})} keyExtractor={item=>item.operationId} keyboardShouldPersistTaps="handled" ListHeaderComponent={<>
+  <UIText variant="heading">${name}</UIText><UIText tone="secondary">{vm.state.status} · {vm.state.pending} pending</UIText>
+  <TextInput accessibilityLabel="Entry" placeholderTextColor={theme.colors.textSecondary} style={{backgroundColor:theme.colors.surface,color:theme.colors.text,borderColor:theme.colors.border,padding:theme.spacing.md,borderWidth:1,borderRadius:theme.spacing.sm}} value={text} onChangeText={setText}/>{vm.error&&<UIText tone="danger">{vm.error}</UIText>}
   <Action label="Add entry" run={()=>{const operationId=randomUUID();void vm.dispatch({type:'append',text,operationId}).then(ok=>{if(ok)setText('');});}}/>
-  </>} renderItem={({item})=><Text style={styles.row}>{item.text}{item.pending?' · pending':''}</Text>} ListFooterComponent={<>
+  </>} renderItem={({item})=><${name}ListItem item={item}/>} ListFooterComponent={<>
   {vm.page.error && <Action label="Retry loading items" run={()=>void vm.dispatch({type:'retry'})}/>}
   <Action label="Change workspace"  run={switchWorkspace}/><Action label="Sign out" run={leave}/></>} />;}`,
   ],

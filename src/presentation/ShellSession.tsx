@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { AccessContext } from './accessContext';
 import { SignIn } from './SignIn';
@@ -9,7 +9,7 @@ import { useWorkspaceSession } from './useWorkspaceSession';
 import type { Login } from './workspace';
 import { Action } from '../shared/ui/button';
 import { Screen } from '../shared/ui/screen';
-import { useTheme } from '../shared/ui/theme';
+import { UIText, useTheme } from '../shared/ui/theme';
 import type { Access } from './workspace';
 
 type SessionState = ReturnType<typeof useWorkspaceSession> & { access: Access };
@@ -77,23 +77,17 @@ function SessionCoverContent({
   return (
     <Screen mode="static">
       <View style={{ gap: theme.spacing.md }}>
-        <Text style={{ color: theme.colors.text, fontSize: theme.typography.title, fontWeight: '700' }}>
-          Protected workspace
-        </Text>
+        <UIText variant="title">Protected workspace</UIText>
         {session.recoveryRequired ? (
           <>
-            <Text
-              accessibilityRole="alert"
-              style={{ color: theme.colors.textSecondary, fontSize: theme.typography.body }}>
+            <UIText accessibilityRole="alert" tone="secondary">
               {session.error} Protected workspace cleanup must finish before continuing.
-            </Text>
+            </UIText>
             <Action label="Retry cleanup" disabled={session.busy} run={() => void session.retryClose()} />
           </>
         ) : (
           <>
-            <Text style={{ color: theme.colors.textSecondary, fontSize: theme.typography.body }}>
-              Use your device authentication to continue.
-            </Text>
+            <UIText tone="secondary">Use your device authentication to continue.</UIText>
             <Action label={lock.busy ? 'Unlocking…' : 'Unlock'} disabled={lock.busy} run={() => void lock.unlock()} />
           </>
         )}
@@ -115,8 +109,12 @@ function WorkspaceChooser({
 }) {
   return (
     <Screen mode="scroll">
-      <Text>Your workspaces</Text>
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
+      <UIText variant="heading">Your workspaces</UIText>
+      {error ? (
+        <UIText accessibilityRole="alert" tone="danger">
+          {error}
+        </UIText>
+      ) : null}
       {login.memberships.map((membership) => (
         <Action
           key={membership.tenantId}
@@ -124,7 +122,7 @@ function WorkspaceChooser({
           run={() => select(membership)}
         />
       ))}
-      {login.memberships.length === 0 ? <Text>Ask an owner to add your membership.</Text> : null}
+      {login.memberships.length === 0 ? <UIText>Ask an owner to add your membership.</UIText> : null}
       <Action label="Sign out" run={close} />
     </Screen>
   );
@@ -133,7 +131,6 @@ function WorkspaceChooser({
 export function SessionEntryScreen() {
   const router = useRouter();
   const session = useShellSession();
-  const theme = useTheme();
   useEffect(() => {
     if (session.workspace) router.replace('/(protected)/(tabs)/features');
   }, [router, session.workspace]);
@@ -151,11 +148,11 @@ export function SessionEntryScreen() {
   return (
     <Screen mode="scroll">
       {session.error ? (
-        <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>
+        <UIText accessibilityRole="alert" tone="danger">
           {session.error}
-        </Text>
+        </UIText>
       ) : null}
-      {session.notice ? <Text accessibilityRole="alert">{session.notice}</Text> : null}
+      {session.notice ? <UIText accessibilityRole="alert">{session.notice}</UIText> : null}
       <SignIn access={session.access} enter={session.setLogin} />
     </Screen>
   );

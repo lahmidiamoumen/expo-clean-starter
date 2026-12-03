@@ -50,10 +50,13 @@ function closeRuntime(runtime: FeatureRuntime) {
   }
 }
 
-async function closeRuntimes(runtimes: FeatureRuntime[]) {
-  const results = await Promise.allSettled(runtimes.map(closeRuntime));
+async function closeRuntimes(runtimes: FeatureRuntime[], closedRuntimes: Set<FeatureRuntime>) {
+  const pendingRuntimes = runtimes.filter((runtime) => !closedRuntimes.has(runtime));
+  const results = await Promise.allSettled(pendingRuntimes.map(closeRuntime));
   const failures: unknown[] = [];
-  for (const result of results) {
+  for (const [index, result] of results.entries()) {
+    const runtime = pendingRuntimes[index];
+    if (result.status === 'fulfilled' && runtime) closedRuntimes.add(runtime);
     if (result.status === 'rejected') failures.push(result.reason);
   }
   if (failures.length > 0) throw new AggregateError(failures, 'Unable to close every workspace feature.');
@@ -63,8 +66,9 @@ async function finishRevoked(
   database: Awaited<ReturnType<typeof openWorkspaceDatabase>>,
   runtimes: FeatureRuntime[],
   tenantId: string,
+  closedRuntimes: Set<FeatureRuntime>,
 ) {
-  await closeRuntimes(runtimes);
+  await closeRuntimes(runtimes, closedRuntimes);
   purgeTenantRemoteKeys(database.database, tenantId);
   const work = unresolvedWork(database.database, tenantId);
   if (work.pending + work.quarantined > 0) database.close();
@@ -169,13 +173,16 @@ function createWorkspaceLifecycle({
   syncControl,
 }: WorkspaceLifecycleOptions): Workspace {
   let terminal = false;
+  const closedRuntimes = new Set<FeatureRuntime>();
   let termination: Promise<void> | null = null;
   const terminateRevoked = () => {
     terminal = true;
-    return (termination ??= finishRevoked(database, runtimes, principal.tenantId).catch((error: unknown) => {
-      termination = null;
-      throw error;
-    }));
+    return (termination ??= finishRevoked(database, runtimes, principal.tenantId, closedRuntimes).catch(
+      (error: unknown) => {
+        termination = null;
+        throw error;
+      },
+    ));
   };
   const synchronize = createWorkspaceSynchronizer({ runtimes, accessState, appVersionGate, terminateRevoked });
   const runFeatures = async () => (terminal ? true : synchronize());
@@ -197,7 +204,7 @@ function createWorkspaceLifecycle({
         stopScheduler();
         if (terminal) await terminateRevoked();
         else {
-          await closeRuntimes(runtimes);
+          await closeRuntimes(runtimes, closedRuntimes);
           database.close();
         }
       })().catch((error: unknown) => {

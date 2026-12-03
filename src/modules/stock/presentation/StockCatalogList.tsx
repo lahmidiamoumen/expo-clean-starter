@@ -1,8 +1,7 @@
 import { useStockViewModel } from './useStockViewModel';
-import { FlatList, Text } from 'react-native';
+import { FlatList } from 'react-native';
 import type { StockRepository } from '..';
 import { Action } from '../../../shared/ui/button';
-import { styles } from '../../../shared/ui/styles';
 import { StockPagingFooter } from './StockPagingFooter';
 import { EmptyState } from '../../../shared/ui/feedback';
 import { ListRow } from '../../../shared/ui/row';
@@ -20,7 +19,9 @@ export function StockCatalogList({ stock, back }: { stock: StockRepository; back
       ListHeaderComponent={
         <>
           <UIText variant="title">Catalog</UIText>
-          <Text style={styles.description}>Read-only local view · {state.status}</Text>
+          <UIText variant="body" tone="secondary">
+            Read-only local view · {state.status}
+          </UIText>
         </>
       }
       ListEmptyComponent={

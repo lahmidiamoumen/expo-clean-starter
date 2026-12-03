@@ -2,9 +2,8 @@ import { useState, useRef } from 'react';
 import { TextInput } from 'react-native';
 import type { Access, Login } from './workspace';
 import { Action } from '../shared/ui/button';
-import { styles } from '../shared/ui/styles';
 import { Banner } from '../shared/ui/feedback';
-import { UIText } from '../shared/ui/theme';
+import { UIText, useTheme } from '../shared/ui/theme';
 
 function useSignIn(access: Access, enter: (value: Login) => void) {
   const working = useRef(false);
@@ -60,6 +59,15 @@ function useSignIn(access: Access, enter: (value: Login) => void) {
 
 export function SignIn({ access, enter }: { access: Access; enter: (value: Login) => void }) {
   const { email, setEmail, password, setPassword, busy, error, submit, resume, diagnose } = useSignIn(access, enter);
+  const theme = useTheme();
+  const inputStyle = {
+    backgroundColor: theme.colors.surface,
+    color: theme.colors.text,
+    borderColor: theme.colors.border,
+    padding: theme.spacing.sm + 6,
+    borderRadius: theme.spacing.sm,
+    borderWidth: 1,
+  };
   if (access.mode === 'configuration-error')
     return <Banner message="This application is missing a valid backend configuration." tone="error" />;
   const preview = access.mode === 'preview';
@@ -72,7 +80,8 @@ export function SignIn({ access, enter }: { access: Access; enter: (value: Login
       {!preview && (
         <>
           <TextInput
-            style={styles.input}
+            style={inputStyle}
+            placeholderTextColor={theme.colors.textSecondary}
             accessibilityLabel="Email"
             placeholder="Email"
             autoCapitalize="none"
@@ -81,7 +90,8 @@ export function SignIn({ access, enter }: { access: Access; enter: (value: Login
             onChangeText={setEmail}
           />
           <TextInput
-            style={styles.input}
+            style={inputStyle}
+            placeholderTextColor={theme.colors.textSecondary}
             accessibilityLabel="Password"
             placeholder="Password"
             secureTextEntry

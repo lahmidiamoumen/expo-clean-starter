@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState, useSyncExternalStore } from 'react';
-import { FlatList, Text, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 import { Action } from '../shared/ui/button';
 import { Banner, EmptyState } from '../shared/ui/feedback';
 import { ListRow } from '../shared/ui/row';
@@ -8,7 +8,7 @@ import { Screen } from '../shared/ui/screen';
 import { UIText, useTheme } from '../shared/ui/theme';
 import { useShellSession, ProtectedRoute } from './ShellSession';
 import { WorkspaceDiagnosticsScreen } from './WorkspaceDiagnosticsScreen';
-import { canShowDiagnostics, getWorkspaceAccessMessage } from './workspacePolicies';
+import { canShowDiagnostics, getCompatibilityMessage, getWorkspaceAccessMessage } from './workspacePolicies';
 
 export function FeaturesTabScreen() {
   const { workspace } = useShellSession();
@@ -30,14 +30,9 @@ function FeaturesWorkspaceScreen({
   const subscribeAccess = useCallback((listener: () => void) => workspace.accessState.subscribe(listener), [workspace]);
   const getAccess = useCallback(() => workspace.accessState.getSnapshot(), [workspace]);
   const state = useSyncExternalStore(subscribeAccess, getAccess);
-  useSyncExternalStore(workspace.appVersionGate.subscribe, workspace.appVersionGate.getSnapshot);
+  const compatibility = useSyncExternalStore(workspace.appVersionGate.subscribe, workspace.appVersionGate.getSnapshot);
   const accessMessage = getWorkspaceAccessMessage(state.status);
-  const compatibility = workspace.appVersionGate.getSnapshot();
-  const unresolved = workspace.unresolvedWork();
-  const compatibilityMessage =
-    compatibility.status === 'update-required'
-      ? `Update required: version ${compatibility.minimumVersion} or later is needed. Sync is paused with ${String(unresolved.pending)} pending uploads and ${String(unresolved.quarantined)} quarantined changes; cached data remains available.`
-      : null;
+  const compatibilityMessage = getCompatibilityMessage(compatibility, () => workspace.unresolvedWork());
 
   return (
     <Screen mode="list">
@@ -75,7 +70,7 @@ export function FeatureRouteScreen() {
   if (!feature)
     return (
       <Screen mode="static">
-        <Text>Feature unavailable</Text>
+        <UIText>Feature unavailable</UIText>
         <Action label="Back to features" run={() => router.replace('/(protected)/(tabs)/features')} />
       </Screen>
     );
@@ -116,7 +111,7 @@ export function EvidenceRouteScreen() {
   )
     return (
       <Screen mode="static">
-        <Text>Evidence unavailable</Text>
+        <UIText>Evidence unavailable</UIText>
         <Action label="Back" run={back} />
       </Screen>
     );
@@ -139,7 +134,7 @@ export function SettingsTabScreen() {
     <Screen mode="scroll">
       <View style={{ gap: theme.spacing.md }}>
         <UIText variant="title">Settings</UIText>
-        <Text style={{ color: theme.colors.textSecondary, fontSize: theme.typography.body }}>Active workspace</Text>
+        <UIText tone="secondary">Active workspace</UIText>
         <Action label="Sync all features" run={() => void workspace.synchronize()} />
         {canShowDiagnostics(workspace) ? <Action label="Diagnostics" run={() => setDiagnostics(true)} /> : null}
         <Action label="Change workspace" run={() => void close(false)} />

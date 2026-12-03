@@ -24,8 +24,8 @@ it('accepts offline server revocation only after confirming local session remova
   });
   jest.spyOn(client.auth, 'signOut').mockResolvedValue({ error: new AuthRetryableFetchError('offline', 0) });
 
-  await expect(new SupabaseAuthRepository(client, async () => null).signOut()).resolves.toBeUndefined();
-  await expect(new SupabaseAuthRepository(client, async () => 'still-saved').signOut()).rejects.toThrow(
+  await expect(new SupabaseAuthRepository(client, () => Promise.resolve(null)).signOut()).resolves.toBeUndefined();
+  await expect(new SupabaseAuthRepository(client, () => Promise.resolve('still-saved')).signOut()).rejects.toThrow(
     'Unable to invalidate the local authentication session.',
   );
 });

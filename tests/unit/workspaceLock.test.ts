@@ -1,10 +1,24 @@
 import { createElement } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Pressable, Text, View, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
-import { HomeScreen } from '../../src/presentation/HomeScreen';
-import { AccessContext } from '../../src/presentation/accessContext';
 import type { Access } from '../../src/presentation/workspace';
 import { failure } from '../../src/shared/domain/Result';
+import { useDeviceLock } from '../../src/presentation/useDeviceLock';
+
+function DeviceLockHarness({ access }: { access: Access }) {
+  const lock = useDeviceLock(access);
+  const label = lock.covered ? 'Workspace locked' : lock.unlocked ? 'Workspace unlocked' : 'Protected workspace';
+  return createElement(
+    View,
+    null,
+    createElement(Text, null, label),
+    createElement(
+      Pressable,
+      { accessibilityRole: 'button', accessibilityLabel: 'Unlock', onPress: () => void lock.unlock() },
+      createElement(Text, null, 'Unlock'),
+    ),
+  );
+}
 
 let change: ((state: AppStateStatus) => void) | undefined;
 let now = 1_000_000;
@@ -31,7 +45,7 @@ afterEach(() => {
 });
 
 it('measures idle time from the first inactive event across subsequent background events', async () => {
-  const screen = await render(createElement(AccessContext.Provider, { value: access }, createElement(HomeScreen)));
+  const screen = await render(createElement(DeviceLockHarness, { access }));
   await fireEvent.press(screen.getByRole('button', { name: 'Unlock' }));
   await act(() => {
     change?.('inactive');
@@ -45,7 +59,7 @@ it('measures idle time from the first inactive event across subsequent backgroun
 });
 
 it('requires device authentication when the clock rolls backwards while backgrounded', async () => {
-  const screen = await render(createElement(AccessContext.Provider, { value: access }, createElement(HomeScreen)));
+  const screen = await render(createElement(DeviceLockHarness, { access }));
   await fireEvent.press(screen.getByRole('button', { name: 'Unlock' }));
   await act(() => {
     change?.('background');

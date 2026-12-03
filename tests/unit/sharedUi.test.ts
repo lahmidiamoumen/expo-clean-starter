@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import { Action } from '../../src/shared/ui/button';
 import { ThemeProvider, UIText } from '../../src/shared/ui/theme';
+import { Banner } from '../../src/shared/ui/feedback';
 
 it('provides a themed button with disabled and loading accessibility state', async () => {
   const run = jest.fn();
@@ -27,4 +28,18 @@ it('marks heading variants as headings without assigning heading semantics to bo
 
   expect(view.getByRole('header', { name: 'Section title' })).toBeTruthy();
   expect(view.getByText('Body copy').props.accessibilityRole).toBeUndefined();
+});
+
+it('announces warning banners as alerts while leaving success banners polite', async () => {
+  const view = await render(
+    createElement(
+      ThemeProvider,
+      null,
+      createElement(Banner, { message: 'Negative on-hand. Check this discrepancy.', tone: 'warning' }),
+      createElement(Banner, { message: 'Saved on this device.', tone: 'success' }),
+    ),
+  );
+
+  expect(view.getByRole('alert', { name: 'Negative on-hand. Check this discrepancy.' })).toBeTruthy();
+  expect(view.getByText('Saved on this device.').props.accessibilityRole).toBeUndefined();
 });

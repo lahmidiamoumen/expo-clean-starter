@@ -27,7 +27,7 @@ async function openAndActivate(
   isCurrent: () => boolean,
 ): Promise<SelectionOutcome> {
   const result = await login.select(membership);
-  if (!result.ok) return { kind: 'open-failed' };
+  if (!result.ok) return isCurrent() ? { kind: 'open-failed' } : { kind: 'stale' };
   if (!isCurrent()) {
     await result.value.close();
     return { kind: 'stale' };
@@ -44,15 +44,16 @@ async function openAndActivate(
   return { kind: 'ready', workspace: result.value };
 }
 
-async function closeWorkspace(workspace: Workspace | null) {
-  const retained = workspace?.unresolvedWork();
-  await workspace?.close();
-  return retained && retained.pending + retained.quarantined > 0
+export async function closeWorkspace(workspace: Workspace | null) {
+  if (!workspace) return null;
+  const retained = workspace.unresolvedWork();
+  await workspace.close();
+  return retained.pending + retained.quarantined > 0
     ? `${String(retained.pending)} pending and ${String(retained.quarantined)} quarantined changes remain saved in encrypted local storage.`
     : '';
 }
 
-async function selectWorkspaceSession(
+export async function selectWorkspaceSession(
   membership: Login['memberships'][number],
   state: {
     login: Login | null;
@@ -83,7 +84,8 @@ async function selectWorkspaceSession(
       state.setError('Unable to save the selected workspace for offline resume. Try again.');
     } else state.setError('Unable to open encrypted storage. Use a native development build.');
   } catch {
-    if (state.live.current) state.setError('Unable to open the workspace. Try again.');
+    if (state.live.current && generation === state.generation.current)
+      state.setError('Unable to open the workspace. Try again.');
   } finally {
     if (generation === state.generation.current && state.live.current) state.setBusy(false);
   }
@@ -119,7 +121,8 @@ export function useWorkspaceSession() {
     login?.invalidate?.();
     setBusy(true);
     try {
-      setNotice(await closeWorkspace(workspace));
+      const retainedNotice = await closeWorkspace(workspace);
+      if (retainedNotice !== null) setNotice(retainedNotice);
       setWorkspace(null);
       if (signOut) {
         await login?.close();

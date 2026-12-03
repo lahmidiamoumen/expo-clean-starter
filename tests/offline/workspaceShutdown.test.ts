@@ -20,7 +20,7 @@ beforeEach(() => {
   mockFeatureB.synchronize.mockResolvedValue('idle');
 });
 
-it('keeps storage open after a feature close fails, closes every feature and permits retry', async () => {
+it('keeps storage open after a feature close fails and retries only failed features', async () => {
   mockFeatureB.close.mockRejectedValueOnce(new Error('engine stop failed'));
   const workspace = await openWorkspace(
     { userId: '10000000-0000-4000-8000-000000000001', tenantId: '20000000-0000-4000-8000-000000000001', role: 'owner' },
@@ -38,7 +38,7 @@ it('keeps storage open after a feature close fails, closes every feature and per
   expect(mockDatabaseClose).not.toHaveBeenCalled();
 
   await workspace.close();
-  expect(mockFeatureA.close).toHaveBeenCalledTimes(2);
+  expect(mockFeatureA.close).toHaveBeenCalledTimes(1);
   expect(mockFeatureB.close).toHaveBeenCalledTimes(2);
   expect(mockDatabaseClose).toHaveBeenCalledTimes(1);
 });

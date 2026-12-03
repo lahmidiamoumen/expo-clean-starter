@@ -1,4 +1,5 @@
 import type { Workspace } from './workspace';
+import type { AppVersionState } from '../shared/domain/AppVersionGate';
 
 export function canShowDiagnostics(workspace: Workspace) {
   return (
@@ -15,4 +16,13 @@ export function getWorkspaceAccessMessage(status: string) {
   if (status === 'revoked')
     return 'Workspace access is no longer valid. Cached data remains available and new changes are paused.';
   return null;
+}
+
+export function getCompatibilityMessage(
+  compatibility: AppVersionState,
+  unresolvedWork: () => { readonly pending: number; readonly quarantined: number },
+) {
+  if (compatibility.status !== 'update-required') return null;
+  const unresolved = unresolvedWork();
+  return `Update required: version ${compatibility.minimumVersion} or later is needed. Sync is paused with ${String(unresolved.pending)} pending uploads and ${String(unresolved.quarantined)} quarantined changes; cached data remains available.`;
 }

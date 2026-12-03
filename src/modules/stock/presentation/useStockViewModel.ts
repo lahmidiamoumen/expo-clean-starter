@@ -10,13 +10,16 @@ export type StockIntent =
   | { type: 'retry-list' }
   | { type: 'load-more' };
 
-type Feedback = { readonly kind: 'idle' } | { readonly kind: 'warning' | 'error'; readonly message: string };
-type FeedbackAction = { type: 'adjustment-succeeded'; warning: string } | { type: 'adjustment-failed'; error: string };
+type Feedback =
+  { readonly kind: 'idle' } | { readonly kind: 'success' | 'warning' | 'error'; readonly message: string };
+type FeedbackAction =
+  | { type: 'adjustment-succeeded'; message: string; kind: 'success' | 'warning' }
+  | { type: 'adjustment-failed'; error: string };
 
 function reduceFeedback(state: Feedback, action: FeedbackAction): Feedback {
   switch (action.type) {
     case 'adjustment-succeeded':
-      return { kind: 'warning', message: action.warning };
+      return { kind: action.kind, message: action.message };
     case 'adjustment-failed':
       return { kind: 'error', message: action.error };
   }
@@ -49,7 +52,8 @@ export function useStockViewModel(repository: StockRepository) {
       if (result.ok) {
         reduce({
           type: 'adjustment-succeeded',
-          warning: result.value.warning ? 'Negative on-hand. Check this discrepancy.' : 'Saved on this device.',
+          kind: result.value.warning ? 'warning' : 'success',
+          message: result.value.warning ? 'Negative on-hand. Check this discrepancy.' : 'Saved on this device.',
         });
       } else {
         reduce({ type: 'adjustment-failed', error: result.error });
@@ -71,7 +75,8 @@ export function useStockViewModel(repository: StockRepository) {
           else
             reduce({
               type: 'adjustment-succeeded',
-              warning: 'Dismissed locally. Record a new movement to retry; server evidence is retained.',
+              kind: 'warning',
+              message: 'Dismissed locally. Record a new movement to retry; server evidence is retained.',
             });
           return;
         }
@@ -91,7 +96,8 @@ export function useStockViewModel(repository: StockRepository) {
     page,
     listFooter: selectListFooter(page),
     error: feedback.kind === 'error' ? feedback.message : '',
-    warning: feedback.kind === 'warning' ? feedback.message : '',
+    warning: feedback.kind === 'warning' || feedback.kind === 'success' ? feedback.message : '',
+    feedbackKind: feedback.kind,
     dispatch,
     adjust: runAdjustment,
   };

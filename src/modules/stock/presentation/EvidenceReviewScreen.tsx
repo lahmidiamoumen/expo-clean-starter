@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { FlatList, ScrollView, Text } from 'react-native';
+import { FlatList, ScrollView } from 'react-native';
 import type { EvidenceReviewRepository, EvidenceOutcome, StockEvidence } from '..';
 import { Action } from '../../../shared/ui/button';
-import { styles } from '../../../shared/ui/styles';
+import { UIText } from '../../../shared/ui/theme';
 import { useEvidenceReviewViewModel } from './useEvidenceReviewViewModel';
 
 export function EvidenceReviewScreen({
@@ -18,12 +18,12 @@ export function EvidenceReviewScreen({
   const [confirm, setConfirm] = useState<EvidenceOutcome | null>(null);
   return (
     <>
-      <Text style={styles.heading}>Review recorded movements</Text>
-      {vm.busy && <Text>Loading review…</Text>}
+      <UIText variant="heading">Review recorded movements</UIText>
+      {vm.busy && <UIText tone="secondary">Loading review…</UIText>}
       {vm.error && (
-        <Text accessibilityRole="alert" style={styles.error}>
+        <UIText accessibilityRole="alert" tone="danger">
           {vm.error}
-        </Text>
+        </UIText>
       )}
       {vm.selected ? (
         <SelectedEvidenceReview vm={vm} confirm={confirm} setConfirm={setConfirm} />
@@ -77,18 +77,20 @@ function EvidenceDetails({
 }) {
   return (
     <ScrollView>
-      <Text>Item: {evidence.itemName ?? evidence.itemId}</Text>
-      <Text>Item reference: {evidence.itemId}</Text>
-      <Text>Quantity change: {evidence.delta}</Text>
-      <Text>Recorded: {new Date(evidence.recordedAt).toLocaleString()}</Text>
-      <Text>Recorded by: {evidence.actorId}</Text>
-      <Text>Reason: {evidence.reason}</Text>
-      <Text>Evidence: {evidence.evidenceId}</Text>
-      <Text>Decisions are final. Approval records this original movement without changing its author or payload.</Text>
+      <UIText>Item: {evidence.itemName ?? evidence.itemId}</UIText>
+      <UIText>Item reference: {evidence.itemId}</UIText>
+      <UIText>Quantity change: {evidence.delta}</UIText>
+      <UIText>Recorded: {new Date(evidence.recordedAt).toLocaleString()}</UIText>
+      <UIText>Recorded by: {evidence.actorId}</UIText>
+      <UIText>Reason: {evidence.reason}</UIText>
+      <UIText>Evidence: {evidence.evidenceId}</UIText>
+      <UIText>
+        Decisions are final. Approval records this original movement without changing its author or payload.
+      </UIText>
       {vm.error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
+        <UIText accessibilityRole="alert" tone="danger">
           {vm.error}
-        </Text>
+        </UIText>
       ) : null}
       {confirm ? (
         <>
@@ -124,7 +126,7 @@ function EvidenceList({
 }) {
   return (
     <>
-      {!vm.busy && !vm.error && vm.page.evidence.length === 0 && <Text>No movements need review.</Text>}
+      {!vm.busy && !vm.error && vm.page.evidence.length === 0 && <UIText>No movements need review.</UIText>}
       <FlatList
         data={vm.page.evidence}
         keyExtractor={(row) => row.evidenceId}
@@ -168,11 +170,11 @@ export function EvidenceDetailScreen({
     return (
       <ScrollView>
         {vm.error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
+          <UIText accessibilityRole="alert" tone="danger">
             {lookupMessage}
-          </Text>
+          </UIText>
         ) : (
-          <Text>Loading evidence…</Text>
+          <UIText tone="secondary">Loading evidence…</UIText>
         )}
         {vm.error && vm.error !== 'Only workspace owners can review these movements.' ? (
           <Action label="Retry" run={() => void vm.select(evidenceId)} />
@@ -182,7 +184,7 @@ export function EvidenceDetailScreen({
     );
   return (
     <>
-      <Text style={styles.heading}>Evidence detail</Text>
+      <UIText variant="heading">Evidence detail</UIText>
       <EvidenceDetails
         evidence={vm.selected}
         vm={vm}
