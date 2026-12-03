@@ -31,10 +31,10 @@
   "dependencies": {
     "@expo/dom-webview": "~58.0.2",
     "@expo/log-box": "~58.0.15",
-    "@expo/metro-runtime": "~58.0.17",
+    "@expo/metro-runtime": "~58.0.18",
     "@supabase/supabase-js": "^2.90.0",
     "drizzle-orm": "0.45.4",
-    "expo": "~58.1.0",
+    "expo": "~58.1.1",
     "expo-asset": "~58.0.21",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.8",
@@ -43,7 +43,7 @@
     "expo-linking": "~58.0.17",
     "expo-local-authentication": "~58.0.3",
     "expo-network": "~58.0.5",
-    "expo-router": "~58.0.32",
+    "expo-router": "~58.0.34",
     "expo-secure-store": "~58.0.3",
     "expo-sqlite": "~58.0.18",
     "expo-system-ui": "~58.0.7",
@@ -57,8 +57,8 @@
     "zod": "4.6.6"
   },
   "devDependencies": {
-    "@supabase/auth-js": "2.119.2",
     "@react-native/jest-preset": "0.88.1",
+    "@supabase/auth-js": "2.119.2",
     "@testing-library/react-native": "^14.1.0",
     "@types/jest": "30.0.0",
     "@types/node": "^26.6.11",
