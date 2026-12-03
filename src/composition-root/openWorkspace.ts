@@ -42,12 +42,29 @@ function unresolvedWork(database: LocalDatabase, tenantId: string) {
   return { pending: countState('pending'), quarantined: countState('quarantined') };
 }
 
+function closeRuntime(runtime: FeatureRuntime) {
+  try {
+    return Promise.resolve(runtime.close());
+  } catch (error) {
+    return Promise.reject(error instanceof Error ? error : new Error('Feature close failed.', { cause: error }));
+  }
+}
+
+async function closeRuntimes(runtimes: FeatureRuntime[]) {
+  const results = await Promise.allSettled(runtimes.map(closeRuntime));
+  const failures: unknown[] = [];
+  for (const result of results) {
+    if (result.status === 'rejected') failures.push(result.reason);
+  }
+  if (failures.length > 0) throw new AggregateError(failures, 'Unable to close every workspace feature.');
+}
+
 async function finishRevoked(
   database: Awaited<ReturnType<typeof openWorkspaceDatabase>>,
   runtimes: FeatureRuntime[],
   tenantId: string,
 ) {
-  await Promise.allSettled(runtimes.map((runtime) => Promise.resolve(runtime.close())));
+  await closeRuntimes(runtimes);
   purgeTenantRemoteKeys(database.database, tenantId);
   const work = unresolvedWork(database.database, tenantId);
   if (work.pending + work.quarantined > 0) database.close();
@@ -180,7 +197,7 @@ function createWorkspaceLifecycle({
         stopScheduler();
         if (terminal) await terminateRevoked();
         else {
-          await Promise.allSettled(runtimes.map((runtime) => Promise.resolve(runtime.close())));
+          await closeRuntimes(runtimes);
           database.close();
         }
       })().catch((error: unknown) => {

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { Share, ScrollView, Text } from 'react-native';
 import type { Workspace } from './workspace';
-import { Action } from '../shared/ui/Action';
+import { Action } from '../shared/ui/button';
 import { styles } from '../shared/ui/styles';
 
 export function WorkspaceDiagnosticsScreen({ workspace, back }: { workspace: Workspace; back: () => void }) {

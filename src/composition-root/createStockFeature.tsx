@@ -5,7 +5,7 @@ import { StockLocalStore } from '../modules/stock/data/local/StockLocalStore';
 import { OfflineFirstStockRepository } from '../modules/stock/data/OfflineFirstStockRepository';
 import { StockSyncEngine } from '../modules/stock/data/sync/StockSyncEngine';
 import type { RemoteStockSource } from '../modules/stock/data/remote/RemoteStockSource';
-import { StockScreen } from '../modules/stock/ui';
+import { EvidenceDetailScreen, StockScreen } from '../modules/stock/ui';
 import { stockMovements } from '../modules/stock/data/local/StockAdjustment.schema.generated';
 import { stockItems } from '../modules/stock/data/local/CatalogItem.schema.generated';
 import type { FeatureFactory } from './features';
@@ -43,6 +43,13 @@ export function createStockFeature(
       return {
         id: stockFeatureId,
         title: 'Inventory example',
+        ...(evidenceReview
+          ? {
+              EvidenceView: ({ evidenceId, back }: { evidenceId: string; back: () => void }) => (
+                <EvidenceDetailScreen repository={evidenceReview} evidenceId={evidenceId} back={back} />
+              ),
+            }
+          : {}),
         synchronize: async () => {
           return engine.synchronize();
         },
@@ -60,6 +67,7 @@ export function createStockFeature(
             review={review}
             evidenceReview={principal.roles.includes('owner') ? evidenceReview : undefined}
             {...props}
+            openEvidenceDetail={principal.roles.includes('owner') ? props.openEvidenceDetail : undefined}
           />
         ),
       };

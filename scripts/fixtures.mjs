@@ -39,6 +39,9 @@ function graph(files, expected) {
 try {
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'junction');
   file('tsconfig.json', JSON.stringify({ compilerOptions: { strict: true, noUncheckedIndexedAccess: true, noEmit: true, types: [], skipLibCheck: true }, include: ['**/*.ts'] }));
+  graph({ 'app/_layout.tsx': 'export {ThemeProvider} from "../src/shared/ui/theme";', 'src/shared/ui/theme/index.ts': 'export const ThemeProvider=1;' }, undefined);
+  graph({ 'src/presentation/a.ts': 'export {Button} from "../shared/ui/button/Button";', 'src/shared/ui/button/Button.tsx': 'export const Button=1;', 'src/shared/ui/button/index.ts': 'export {Button} from "./Button";' }, 'shared-ui-public');
+  graph({ 'src/presentation/a.ts': 'export {Button} from "../shared/ui/button";', 'src/shared/ui/button/Button.tsx': 'export const Button=1;', 'src/shared/ui/button/index.ts': 'export {Button} from "./Button";' }, undefined);
   graph({ 'src/shared/domain/a.ts': 'export const n = 1;', 'src/modules/auth/application/a.ts': 'export {n} from "../../../shared/domain/a";' }, undefined);
   for (const module of readdirSync('src/modules')) {
     const b = 'src/modules/' + module + '/';

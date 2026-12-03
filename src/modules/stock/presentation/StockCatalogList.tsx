@@ -1,12 +1,15 @@
 import { useStockViewModel } from './useStockViewModel';
 import { FlatList, Text } from 'react-native';
 import type { StockRepository } from '..';
-import { Action } from '../../../shared/ui/Action';
+import { Action } from '../../../shared/ui/button';
 import { styles } from '../../../shared/ui/styles';
 import { StockPagingFooter } from './StockPagingFooter';
+import { EmptyState } from '../../../shared/ui/feedback';
+import { ListRow } from '../../../shared/ui/row';
+import { UIText } from '../../../shared/ui/theme';
 
 export function StockCatalogList({ stock, back }: { stock: StockRepository; back: () => void }) {
-  const { state, dispatch, listFooter } = useStockViewModel(stock);
+  const { state, page, dispatch, listFooter } = useStockViewModel(stock);
   return (
     <FlatList
       testID="catalog-list"
@@ -16,15 +19,14 @@ export function StockCatalogList({ stock, back }: { stock: StockRepository; back
       keyExtractor={(item) => item.itemId}
       ListHeaderComponent={
         <>
-          <Text style={styles.heading}>Catalog</Text>
+          <UIText variant="title">Catalog</UIText>
           <Text style={styles.description}>Read-only local view · {state.status}</Text>
         </>
       }
-      renderItem={({ item }) => (
-        <Text style={styles.row}>
-          {item.name} · {item.onHand} on hand
-        </Text>
-      )}
+      ListEmptyComponent={
+        state.items.length === 0 && !page.error ? <EmptyState title="No catalog items." /> : undefined
+      }
+      renderItem={({ item }) => <ListRow title={`${item.name} · ${String(item.onHand)} on hand`} />}
       ListFooterComponent={
         <>
           <StockPagingFooter state={listFooter} retry={() => void dispatch({ type: 'retry-list' })} />

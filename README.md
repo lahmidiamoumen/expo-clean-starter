@@ -121,9 +121,11 @@ context. A feature whose requirements need on-demand server pages can integrate 
 factory. Migration 0008 created `remote_keys`, which remains in the schema because applied migration
 history is immutable. The toolkit supports stale-stream refresh decisions and atomic row-plus-cursor
 commits. Each store invalidation still runs one local list query, even when it only changes sync
-status; snapshot equality prevents a no-op re-render but not that query. The initial snapshot is
-empty until the first subscription query completes, and a visible first-frame flash has not been
-checked on a device. The optional toolkit currently has about 240 source lines and 450 test lines;
+status; snapshot equality prevents a no-op re-render but not that query. Each windowed-list source
+performs its first local query synchronously when the source is created, so its initial snapshot
+already reflects that read before a subscribing screen renders. A later refresh failure preserves
+the last successful rows and exposes the read error. Device-level loading and empty-state behavior
+has not yet been checked. The optional toolkit currently has about 240 source lines and 450 test lines;
 count them as starter infrastructure, not product lines. Migration 0008 adds a small fixed schema
 cost to each database. Review its design when a requirement needs on-demand server paging. That
 review trigger does not require an existing downstream production app.

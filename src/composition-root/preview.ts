@@ -26,6 +26,8 @@ export function preview(): Access {
           identity: { userId: '10000000-0000-4000-8000-000000000001' },
           memberships: [{ tenantId: '20000000-0000-4000-8000-000000000001', name: 'Example workspace', role: 'owner' }],
           close: () => Promise.resolve(),
+          activate: () => Promise.resolve(success(undefined)),
+          invalidate: () => {},
           async select(membership) {
             if (membership.tenantId !== principal.tenantId || !principal.roles.includes(membership.role))
               return failure('storage-unavailable');

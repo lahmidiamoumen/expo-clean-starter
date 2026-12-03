@@ -47,7 +47,13 @@ async function selectWorkspace(
   selection: Principal & { name: string; role: Role; verifiedAt: number },
   namespace: () => Promise<string>,
 ) {
-  const { name, role, verifiedAt, ...principal } = selection;
+  const { verifiedAt } = selection;
+  const principal: Principal = {
+    userId: selection.userId,
+    tenantId: selection.tenantId,
+    roles: selection.roles,
+    permissions: selection.permissions,
+  };
   let workspace: Workspace | undefined;
   try {
     const scope = await namespace();
@@ -65,12 +71,46 @@ async function selectWorkspace(
       { namespace: scope, protectKey: true },
       versionGuardedFactories(features, Constants.expoConfig?.version ?? '0.0.0', minimumVersionSource),
     );
-    await tokenStorage.setItem('last-workspace-' + scope, JSON.stringify({ ...principal, name, role, verifiedAt }));
     return success(workspace);
   } catch {
     reportError('workspace', 'open-failed');
     await workspace?.close();
     return failure('storage-unavailable' as const);
+  }
+}
+
+let resumeMutations: Promise<void> = Promise.resolve();
+function serializeResumeMutation<T>(operation: () => Promise<T>): Promise<T> {
+  const result = resumeMutations.then(operation, operation);
+  resumeMutations = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+async function activateSelection(
+  workspace: Workspace,
+  currentGeneration: () => number,
+  pendingSelections: Map<Workspace, { generation: number; record: string }>,
+  lastKey: () => Promise<string>,
+): Promise<ReturnType<typeof success<void>> | ReturnType<typeof failure<'storage-unavailable'>>> {
+  const pending = pendingSelections.get(workspace);
+  if (!pending) return failure('storage-unavailable');
+  try {
+    await serializeResumeMutation(async () => {
+      const isCurrent = () =>
+        pending.generation === currentGeneration() && pendingSelections.get(workspace) === pending;
+      if (!isCurrent()) throw new Error('Workspace selection was superseded.');
+      const key = await lastKey();
+      if (!isCurrent()) throw new Error('Workspace selection was superseded.');
+      await tokenStorage.setItem(key, pending.record);
+    });
+    pendingSelections.delete(workspace);
+    return success(undefined);
+  } catch {
+    reportError('workspace', 'resume-selection-failed');
+    return failure('storage-unavailable');
   }
 }
 
@@ -87,14 +127,27 @@ interface LoginOptions {
 
 function createLogin(options: LoginOptions): Login {
   const { client, auth, namespace, lastKey, userId, memberships, verifiedAt, savedClaims } = options;
+  let selectionGeneration = 0;
+  const pendingSelections = new Map<Workspace, { generation: number; record: string }>();
   return {
     identity: { userId },
     memberships,
-    close: async () => {
-      await tokenStorage.removeItem(await lastKey());
-      await auth.signOut();
+    invalidate() {
+      selectionGeneration += 1;
+      pendingSelections.clear();
     },
+    close: () => {
+      selectionGeneration += 1;
+      pendingSelections.clear();
+      return serializeResumeMutation(async () => {
+        await tokenStorage.removeItem(await lastKey());
+        await auth.signOut();
+      });
+    },
+    activate: (workspace) => activateSelection(workspace, () => selectionGeneration, pendingSelections, lastKey),
     async select(membership) {
+      const generation = ++selectionGeneration;
+      pendingSelections.clear();
       if (!canSelectMembership(memberships, membership)) return failure('storage-unavailable');
       const principal = {
         userId,
@@ -102,11 +155,21 @@ function createLogin(options: LoginOptions): Login {
         roles: savedClaims?.tenantId === membership.tenantId ? savedClaims.roles : [membership.role],
         permissions: savedClaims?.tenantId === membership.tenantId ? savedClaims.permissions : [],
       };
-      return selectWorkspace(
+      const result = await selectWorkspace(
         client,
         { ...principal, role: membership.role, name: membership.name, verifiedAt },
         namespace,
       );
+      if (!result.ok) return result;
+      if (generation !== selectionGeneration) {
+        await result.value.close();
+        return failure('storage-unavailable');
+      }
+      pendingSelections.set(result.value, {
+        generation,
+        record: JSON.stringify({ ...principal, name: membership.name, role: membership.role, verifiedAt }),
+      });
+      return result;
     },
   };
 }

@@ -1,32 +1,18 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
-import { FlatList, Text } from 'react-native';
+import { FlatList } from 'react-native';
 import type { Workspace, WorkspaceFeature } from './workspace';
-import { Action } from '../shared/ui/Action';
-import { styles } from '../shared/ui/styles';
+import { Action } from '../shared/ui/button';
 import { WorkspaceDiagnosticsScreen } from './WorkspaceDiagnosticsScreen';
-
-function getAccessMessage(status: string) {
-  if (status === 'reauth_required')
-    return 'Sign in again to sync. Cached data remains available and new changes are paused.';
-  if (status === 'revoked')
-    return 'Workspace access is no longer valid. Cached data remains available and new changes are paused.';
-  return null;
-}
+import { Banner, EmptyState } from '../shared/ui/feedback';
+import { ListRow } from '../shared/ui/row';
+import { UIText } from '../shared/ui/theme';
+import { canShowDiagnostics, getWorkspaceAccessMessage } from './workspacePolicies';
 
 function getCompatibilityMessage(workspace: Workspace) {
   const state = workspace.appVersionGate.getSnapshot();
   if (state.status !== 'update-required') return null;
   const { pending, quarantined } = workspace.unresolvedWork();
   return `Update required: version ${state.minimumVersion} or later is needed. Sync is paused with ${String(pending)} pending uploads and ${String(quarantined)} quarantined changes; cached data remains available.`;
-}
-
-function canShowDiagnostics(workspace: Workspace) {
-  return (
-    __DEV__ ||
-    process.env.EXPO_PUBLIC_APP_ENV === 'staging' ||
-    workspace.principal.roles.includes('support') ||
-    workspace.principal.permissions.includes('support:diagnostics')
-  );
 }
 
 function WorkspaceContent({
@@ -54,8 +40,8 @@ function WorkspaceContent({
   if (active)
     return (
       <>
-        {accessMessage && <Text accessibilityRole="alert">{accessMessage}</Text>}
-        {compatibilityMessage && <Text accessibilityRole="alert">{compatibilityMessage}</Text>}
+        {accessMessage && <Banner message={accessMessage} tone="warning" />}
+        {compatibilityMessage && <Banner message={compatibilityMessage} tone="warning" />}
         {diagnosticsAction}
         <active.View leave={leave} switchWorkspace={switchWorkspace} />
       </>
@@ -66,13 +52,13 @@ function WorkspaceContent({
       keyExtractor={(feature) => feature.id}
       ListHeaderComponent={
         <>
-          <Text style={styles.heading}>Installed features</Text>
-          {accessMessage && <Text accessibilityRole="alert">{accessMessage}</Text>}
-          {compatibilityMessage && <Text accessibilityRole="alert">{compatibilityMessage}</Text>}
+          <UIText variant="title">Installed features</UIText>
+          {accessMessage && <Banner message={accessMessage} tone="warning" />}
+          {compatibilityMessage && <Banner message={compatibilityMessage} tone="warning" />}
         </>
       }
-      ListEmptyComponent={<Text>No feature is registered yet.</Text>}
-      renderItem={({ item }) => <Action label={item.title} run={() => selectFeature(item.id)} />}
+      ListEmptyComponent={<EmptyState title="No feature is registered yet." />}
+      renderItem={({ item }) => <ListRow title={item.title} onPress={() => selectFeature(item.id)} />}
       ListFooterComponent={
         <>
           <Action label="Sync all features" run={() => void workspace.synchronize()} />
@@ -111,7 +97,7 @@ export function WorkspaceScreen({
     <WorkspaceContent
       workspace={workspace}
       active={active}
-      accessMessage={getAccessMessage(accessState.status)}
+      accessMessage={getWorkspaceAccessMessage(accessState.status)}
       compatibilityMessage={getCompatibilityMessage(workspace)}
       diagnosticsAllowed={canShowDiagnostics(workspace)}
       showDiagnostics={() => setShowDiagnostics(true)}

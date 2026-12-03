@@ -1,8 +1,10 @@
 import { useState, useRef } from 'react';
-import { Text, TextInput } from 'react-native';
+import { TextInput } from 'react-native';
 import type { Access, Login } from './workspace';
-import { Action } from '../shared/ui/Action';
+import { Action } from '../shared/ui/button';
 import { styles } from '../shared/ui/styles';
+import { Banner } from '../shared/ui/feedback';
+import { UIText } from '../shared/ui/theme';
 
 function useSignIn(access: Access, enter: (value: Login) => void) {
   const working = useRef(false);
@@ -59,18 +61,14 @@ function useSignIn(access: Access, enter: (value: Login) => void) {
 export function SignIn({ access, enter }: { access: Access; enter: (value: Login) => void }) {
   const { email, setEmail, password, setPassword, busy, error, submit, resume, diagnose } = useSignIn(access, enter);
   if (access.mode === 'configuration-error')
-    return (
-      <Text accessibilityRole="alert" style={styles.error}>
-        This application is missing a valid backend configuration.
-      </Text>
-    );
+    return <Banner message="This application is missing a valid backend configuration." tone="error" />;
   const preview = access.mode === 'preview';
   return (
     <>
-      <Text style={styles.heading}>Architecture starter</Text>
-      <Text style={styles.description}>
+      <UIText variant="title">Architecture starter</UIText>
+      <UIText variant="body">
         {preview ? 'Development preview. Items last until you leave.' : 'Sign in and choose a workspace.'}
-      </Text>
+      </UIText>
       {!preview && (
         <>
           <TextInput
@@ -92,11 +90,7 @@ export function SignIn({ access, enter }: { access: Access; enter: (value: Login
           />
         </>
       )}
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
+      {error ? <Banner message={error} tone="error" /> : null}
       <Action label={preview ? 'Open preview' : 'Sign in'} run={() => void submit()} disabled={busy} />
       <Action label="Open saved workspace" run={() => void resume()} disabled={busy} />
       {__DEV__ && <Action label="Verify SQLCipher" run={() => void diagnose()} />}

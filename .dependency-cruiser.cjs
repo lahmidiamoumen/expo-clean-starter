@@ -8,7 +8,8 @@ const rules = [
   error('presentation-no-database', { path: '^src/(modules/[^/]+/presentation|presentation)/|^app/' }, { path: '@supabase/|drizzle-orm|expo-sqlite' }),
   error('shell-public-only', { path: '^src/presentation/' }, { path: '^src/(modules/[^/]+/(?!index\\.ts$|ui\\.ts$)|shared/data/|composition-root/)' }),
   error('route-boundary', { path: '^app/(?!_layout\\.tsx$)' }, { path: '^src/(?!presentation/|modules/[^/]+/ui\\.ts$)' }),
-  error('bootstrap-boundary', { path: '^app/_layout\\.tsx$' }, { path: '^src/(?!presentation/|composition-root/)' }),
+  error('bootstrap-boundary', { path: '^app/_layout\\.tsx$' }, { path: '^src/(?!presentation/|composition-root/|shared/ui/theme/index\\.ts$)' }),
+  error('shared-ui-public', { path: '^src/(?!shared/ui/)' }, { path: '^src/shared/ui/[^/]+/(?!index\\.ts$)' }),
   error('no-cycles', {}, { circular: true }),
   error('resolved-imports', {}, { couldNotResolve: true }),
   error('no-orphans', { orphan: true, path: '^src/', pathNot: '\\.web\\.ts$' }, {}),
@@ -30,5 +31,9 @@ for (const module of modules) {
 module.exports = {
   forbidden: rules,
   options: { tsConfig: { fileName: 'tsconfig.json' }, tsPreCompilationDeps: true,
-    doNotFollow: { path: 'node_modules' }, enhancedResolveOptions: { extensions: ['.ts', '.tsx', '.js', '.json'] } },
+    doNotFollow: { path: 'node_modules' }, enhancedResolveOptions: {
+      extensions: ['.ts', '.tsx', '.js', '.json'],
+      conditionNames: ['types', 'import', 'default'],
+      exportsFields: ['exports'],
+    } },
 };

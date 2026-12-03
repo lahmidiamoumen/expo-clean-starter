@@ -5,6 +5,7 @@ interface WindowedListOptions<T extends object> {
   readonly getKey: (item: T) => string;
   readonly queryWindow: (limit: number) => readonly T[];
   readonly subscribeTable: (onTableChange: () => void) => () => void;
+  readonly getRevision?: () => number;
   readonly classifyReadError?: (error: unknown) => WindowedListError;
 }
 
@@ -56,12 +57,15 @@ class WindowedListSource<T extends object> implements WindowedList<T> {
   private snapshot: WindowedListSnapshot<T> = { items: this.items, hasMore: this.hasMore, error: this.error };
   private detachTable: (() => void) | undefined;
   private readonly listeners = new Set<() => void>();
+  private observedRevision: number | undefined;
 
   constructor(
     private readonly options: WindowedListOptions<T>,
     private readonly pageSize: number,
   ) {
     this.requestedWindow = pageSize;
+    this.refresh();
+    this.observedRevision = options.getRevision?.();
   }
 
   getSnapshot = () => this.snapshot;
@@ -69,8 +73,11 @@ class WindowedListSource<T extends object> implements WindowedList<T> {
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     if (this.listeners.size === 1) {
-      this.detachTable = this.options.subscribeTable(() => this.refresh());
-      this.refresh();
+      if (!this.detachTable) {
+        this.attachTable();
+        const revision = this.options.getRevision?.();
+        if (revision !== undefined && revision !== this.observedRevision) this.refresh();
+      }
     }
     return () => {
       this.listeners.delete(listener);
@@ -108,7 +115,12 @@ class WindowedListSource<T extends object> implements WindowedList<T> {
     } catch (error) {
       this.error = (this.options.classifyReadError ?? storageError)(error);
     }
+    this.observedRevision = this.options.getRevision?.();
     this.publish();
+  }
+
+  private attachTable() {
+    this.detachTable = this.options.subscribeTable(() => this.refresh());
   }
 
   private publish() {

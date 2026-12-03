@@ -87,6 +87,7 @@ export class OfflineFirstStockRepository implements StockRepository {
       pageSize,
       getKey: (item) => item.itemId,
       queryWindow: (limit) => this.store.rows(0, limit, query.trim()).map(toItem),
+      getRevision: () => this.store.currentRevision(),
       subscribeTable: (refresh) => {
         this.store.listeners.add(refresh);
         const unsubscribe = () => {

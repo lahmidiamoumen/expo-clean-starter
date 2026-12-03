@@ -12,6 +12,7 @@ import { QuarantinedStockStore } from './QuarantinedStockStore';
 
 export class StockLocalStore {
   readonly listeners = new Set<() => void>();
+  private revision = 0;
   private readonly operations: OutboxStore;
   private readonly quarantined: QuarantinedStockStore;
   constructor(
@@ -27,6 +28,7 @@ export class StockLocalStore {
     );
   }
   changed() {
+    this.revision += 1;
     for (const listener of this.listeners) {
       try {
         listener();
@@ -34,6 +36,9 @@ export class StockLocalStore {
         reportError('stock.local', 'observer-failed');
       }
     }
+  }
+  currentRevision() {
+    return this.revision;
   }
   initialize(verifiedAt: number) {
     this.db

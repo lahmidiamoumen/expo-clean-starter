@@ -2,12 +2,14 @@ import { randomUUID } from 'expo-crypto';
 import { useState } from 'react';
 import { FlatList, Text, View } from 'react-native';
 import type { EvidenceReviewRepository, StockRepository } from '..';
-import { Action } from '../../../shared/ui/Action';
+import { Action } from '../../../shared/ui/button';
 import { styles } from '../../../shared/ui/styles';
 import { EvidenceReviewScreen } from './EvidenceReviewScreen';
 import { StockCatalogList } from './StockCatalogList';
 import { StockPagingFooter } from './StockPagingFooter';
 import { useStockViewModel, type StockIntent } from './useStockViewModel';
+import { Banner, EmptyState } from '../../../shared/ui/feedback';
+import { UIText } from '../../../shared/ui/theme';
 
 interface Props {
   stock: StockRepository;
@@ -16,6 +18,7 @@ interface Props {
   leave: () => void;
   switchWorkspace: () => void;
   evidenceReview?: EvidenceReviewRepository;
+  openEvidenceDetail?: (evidenceId: string) => void;
 }
 
 type ScreenMode = 'adjustments' | 'catalog' | 'evidence';
@@ -24,7 +27,13 @@ export function StockScreen(props: Props) {
   const [mode, setMode] = useState<ScreenMode>('adjustments');
   if (mode === 'catalog') return <StockCatalogList stock={props.stock} back={() => setMode('adjustments')} />;
   if (mode === 'evidence' && props.evidenceReview)
-    return <EvidenceReviewScreen repository={props.evidenceReview} leave={() => setMode('adjustments')} />;
+    return (
+      <EvidenceReviewScreen
+        repository={props.evidenceReview}
+        leave={() => setMode('adjustments')}
+        openEvidenceDetail={props.openEvidenceDetail}
+      />
+    );
   return (
     <StockAdjustments {...props} openCatalog={() => setMode('catalog')} openEvidence={() => setMode('evidence')} />
   );
@@ -49,21 +58,19 @@ function StockAdjustments({
       keyExtractor={(item) => item.itemId}
       ListHeaderComponent={
         <>
-          <Text style={styles.heading}>Inventory example</Text>
+          <UIText variant="title">Inventory example</UIText>
           <Text style={styles.description}>
             {vm.state.status} · {vm.state.pending} pending · {vm.state.quarantined} for review
           </Text>
-          {vm.state.readOnly && <Text>Read-only. Reconnect and verify your membership to record movements.</Text>}
+          {vm.state.readOnly && (
+            <Banner message="Read-only. Reconnect and verify your membership to record movements." tone="warning" />
+          )}
           {vm.state.status === 'session-expired' && <Action label="Sign in again" run={leave} />}
-          {vm.error && (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {vm.error}
-            </Text>
-          )}
-          {vm.warning && <Text>{vm.warning}</Text>}
-          {vm.state.items.length === 0 && (
-            <Text>Your catalog is empty. Sync after the server catalog is configured.</Text>
-          )}
+          {vm.error ? <Banner message={vm.error} tone="error" /> : null}
+          {vm.warning ? <Banner message={vm.warning} tone="success" /> : null}
+          {vm.state.items.length === 0 && !vm.page.error ? (
+            <EmptyState title="Your catalog is empty." description="Sync after the server catalog is configured." />
+          ) : null}
         </>
       }
       renderItem={({ item }) => <StockRow item={item} readOnly={vm.state.readOnly} dispatch={vm.dispatch} />}

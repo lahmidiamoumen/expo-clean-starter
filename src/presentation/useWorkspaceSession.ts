@@ -18,58 +18,136 @@ function useWorkspaceCleanup(workspace: Workspace | null) {
   return live;
 }
 
+type SelectionOutcome =
+  { kind: 'stale' } | { kind: 'open-failed' } | { kind: 'activation-failed' } | { kind: 'ready'; workspace: Workspace };
+
+async function openAndActivate(
+  login: Login,
+  membership: Login['memberships'][number],
+  isCurrent: () => boolean,
+): Promise<SelectionOutcome> {
+  const result = await login.select(membership);
+  if (!result.ok) return { kind: 'open-failed' };
+  if (!isCurrent()) {
+    await result.value.close();
+    return { kind: 'stale' };
+  }
+  const activated = login.activate ? await login.activate(result.value) : { ok: true as const, value: undefined };
+  if (!isCurrent()) {
+    await result.value.close();
+    return { kind: 'stale' };
+  }
+  if (!activated.ok) {
+    await result.value.close();
+    return { kind: 'activation-failed' };
+  }
+  return { kind: 'ready', workspace: result.value };
+}
+
+async function closeWorkspace(workspace: Workspace | null) {
+  const retained = workspace?.unresolvedWork();
+  await workspace?.close();
+  return retained && retained.pending + retained.quarantined > 0
+    ? `${String(retained.pending)} pending and ${String(retained.quarantined)} quarantined changes remain saved in encrypted local storage.`
+    : '';
+}
+
+async function selectWorkspaceSession(
+  membership: Login['memberships'][number],
+  state: {
+    login: Login | null;
+    closing: { current: boolean };
+    generation: { current: number };
+    live: { current: boolean };
+    setBusy: (busy: boolean) => void;
+    setError: (error: string) => void;
+    setWorkspace: (workspace: Workspace) => void;
+  },
+) {
+  if (state.closing.current) return;
+  const generation = ++state.generation.current;
+  state.setBusy(true);
+  try {
+    const owner = state.login;
+    if (!owner) return;
+    const outcome = await openAndActivate(
+      owner,
+      membership,
+      () => state.live.current && generation === state.generation.current,
+    );
+    if (outcome.kind === 'stale') return;
+    if (outcome.kind === 'ready') {
+      state.setWorkspace(outcome.workspace);
+      state.setError('');
+    } else if (outcome.kind === 'activation-failed') {
+      state.setError('Unable to save the selected workspace for offline resume. Try again.');
+    } else state.setError('Unable to open encrypted storage. Use a native development build.');
+  } catch {
+    if (state.live.current) state.setError('Unable to open the workspace. Try again.');
+  } finally {
+    if (generation === state.generation.current && state.live.current) state.setBusy(false);
+  }
+}
+
 export function useWorkspaceSession() {
   const [login, setLogin] = useState<Login | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const working = useRef(false);
+  const [recoveryRequired, setRecoveryRequired] = useState(false);
+  const retrySignOut = useRef(false);
+  const selectionGeneration = useRef(0);
+  const closing = useRef(false);
   const live = useWorkspaceCleanup(workspace);
   async function select(membership: Login['memberships'][number]) {
-    if (working.current) return;
-    working.current = true;
-    setBusy(true);
-    try {
-      const result = await login?.select(membership);
-      if (!live.current) {
-        if (result?.ok) await result.value.close();
-        return;
-      }
-      if (result?.ok) {
-        setWorkspace(result.value);
-        setError('');
-      } else setError('Unable to open encrypted storage. Use a native development build.');
-    } catch {
-      if (live.current) setError('Unable to open the workspace. Try again.');
-    } finally {
-      working.current = false;
-      if (live.current) setBusy(false);
-    }
+    await selectWorkspaceSession(membership, {
+      login,
+      closing,
+      generation: selectionGeneration,
+      live,
+      setBusy,
+      setError,
+      setWorkspace: (value) => setWorkspace(value),
+    });
   }
   async function close(signOut: boolean) {
-    if (working.current) return;
-    working.current = true;
+    if (closing.current) return;
+    closing.current = true;
+    const generation = ++selectionGeneration.current;
+    retrySignOut.current = signOut;
+    login?.invalidate?.();
     setBusy(true);
     try {
-      const retained = workspace?.unresolvedWork();
-      await workspace?.close();
-      if (retained && retained.pending + retained.quarantined > 0) {
-        setNotice(
-          `${String(retained.pending)} pending and ${String(retained.quarantined)} quarantined changes remain saved in encrypted local storage.`,
-        );
-      } else setNotice('');
+      setNotice(await closeWorkspace(workspace));
+      setWorkspace(null);
       if (signOut) {
         await login?.close();
         setLogin(null);
       }
-      setWorkspace(null);
+      setRecoveryRequired(false);
+      setError('');
     } catch {
+      setRecoveryRequired(true);
       setError('Unable to lock the workspace. Try again.');
     } finally {
-      working.current = false;
-      if (live.current) setBusy(false);
+      closing.current = false;
+      if (generation === selectionGeneration.current) {
+        if (live.current) setBusy(false);
+      }
     }
   }
-  return { login, workspace, busy, error, notice, setLogin, select, close };
+  const session = {
+    login,
+    workspace,
+    busy,
+    error,
+    notice,
+    recoveryRequired,
+    retryClose: () => close(retrySignOut.current),
+    setLogin,
+    select,
+    close,
+  };
+  return session;
 }

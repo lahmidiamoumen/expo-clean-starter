@@ -1,1 +1,1 @@
-export { HomeScreen as default } from '../src/presentation/HomeScreen';
+export { SessionEntryScreen as default } from '../src/presentation/ShellSession';

@@ -8,11 +8,13 @@ import type { AppVersionGate, AppVersionState } from '../shared/domain/AppVersio
 export interface FeatureViewProps {
   leave: () => void;
   switchWorkspace: () => void;
+  openEvidenceDetail?: (evidenceId: string) => void;
 }
 export interface WorkspaceFeature {
   readonly id: string;
   readonly title: string;
   readonly View: ComponentType<FeatureViewProps>;
+  readonly EvidenceView?: ComponentType<{ evidenceId: string; back: () => void }>;
   synchronize(): Promise<'idle' | 'pending' | 'reauth_required' | 'access_revoked' | 'revoked'>;
   close(): Promise<void> | void;
 }
@@ -40,6 +42,8 @@ export interface Login {
   identity: Identity;
   memberships: readonly Membership[];
   select(membership: Membership): Promise<Result<Workspace, 'storage-unavailable'>>;
+  activate?(workspace: Workspace): Promise<Result<void, 'storage-unavailable'>>;
+  invalidate?(): void;
   close(): Promise<void>;
 }
 export interface Access {

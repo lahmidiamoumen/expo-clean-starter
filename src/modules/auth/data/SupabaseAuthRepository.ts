@@ -43,6 +43,11 @@ export class SupabaseAuthRepository implements AuthRepository {
   }
   async signOut() {
     // Local invalidation allows account switching even when the server cannot be reached.
-    await this.client.auth.signOut({ scope: 'local' });
+    const { error } = await this.client.auth.signOut({ scope: 'local' });
+    if (error) {
+      if (isAuthRetryableFetchError(error) && (await this.readStoredSession()) === null) return;
+      reportError('auth', 'sign-out-failed');
+      throw new Error('Unable to invalidate the local authentication session.');
+    }
   }
 }

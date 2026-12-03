@@ -33,13 +33,21 @@ it('requires verified memberships, refuses invented membership and closes a fail
   const access = connect('https://example.org', 'key');
   const opened = await access.open('user', 'secret');
   if (!opened.ok) throw new Error('Expected login');
+  if (!opened.value.activate) throw new Error('Expected activation contract');
   expect((await opened.value.select({ ...membership, tenantId: userId })).ok).toBe(false);
   const { close, workspace } = workspaceFixture();
   jest.mocked(openWorkspace).mockResolvedValue(workspace);
   jest.mocked(tokenStorage.setItem).mockRejectedValueOnce(new Error('storage failure'));
-  expect((await opened.value.select(membership)).ok).toBe(false);
+  const selected = await opened.value.select(membership);
+  expect(selected.ok).toBe(true);
+  if (!selected.ok) throw new Error('Expected selected workspace');
+  expect((await opened.value.activate(selected.value)).ok).toBe(false);
+  await selected.value.close();
   expect(close).toHaveBeenCalledTimes(1);
-  expect((await opened.value.select(membership)).ok).toBe(true);
+  const selectedAgain = await opened.value.select(membership);
+  expect(selectedAgain.ok).toBe(true);
+  if (!selectedAgain.ok) throw new Error('Expected selected workspace');
+  expect((await opened.value.activate(selectedAgain.value)).ok).toBe(true);
   await opened.value.close();
   expect(tokenStorage.removeItem).toHaveBeenCalled();
   expect(mockSignOut).toHaveBeenCalled();
@@ -48,13 +56,88 @@ it('preserves the original verification time when resuming offline', async () =>
   jest.mocked(tokenStorage.getItem).mockResolvedValue(JSON.stringify({ ...membership, userId, verifiedAt: 123 }));
   const resumed = await connect('https://example.org', 'key').resume();
   if (!resumed.ok) throw new Error('Expected saved workspace');
-  await resumed.value.select(membership);
+  if (!resumed.value.activate) throw new Error('Expected activation contract');
+  const selected = await resumed.value.select(membership);
+  if (!selected.ok) throw new Error('Expected resumed workspace');
+  await resumed.value.activate(selected.value);
   expect(openWorkspace).toHaveBeenCalledWith(
     expect.objectContaining({ userId, tenantId }),
     123,
     { namespace: expect.any(String) as unknown, protectKey: true },
     expect.any(Array),
   );
+});
+it('keeps the newer workspace when an older open completes last', async () => {
+  const secondMembership = { tenantId: '30000000-0000-4000-8000-000000000001', role: 'staff' as const, name: 'Second' };
+  mockMemberships.mockResolvedValue({ ok: true, value: [membership, secondMembership] });
+  let resolveFirst!: (workspace: ReturnType<typeof workspaceFixture>['workspace']) => void;
+  let resolveSecond!: (workspace: ReturnType<typeof workspaceFixture>['workspace']) => void;
+  const { close: firstClose, workspace: firstWorkspace } = workspaceFixture();
+  const secondWorkspace = workspaceFixture().workspace;
+  jest
+    .mocked(openWorkspace)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSecond = resolve;
+        }),
+    );
+  const opened = await connect('https://example.org', 'key').open('user', 'secret');
+  if (!opened.ok) throw new Error('Expected login');
+  if (!opened.value.activate) throw new Error('Expected activation contract');
+
+  const first = opened.value.select(membership);
+  const second = opened.value.select(secondMembership);
+  while (jest.mocked(openWorkspace).mock.calls.length < 2) await Promise.resolve();
+  resolveSecond(secondWorkspace);
+  const secondResult = await second;
+  resolveFirst(firstWorkspace);
+  const firstResult = await first;
+
+  expect(secondResult.ok).toBe(true);
+  expect(firstResult.ok).toBe(false);
+  if (!secondResult.ok) throw new Error('Expected latest workspace');
+  expect((await opened.value.activate(secondResult.value)).ok).toBe(true);
+  expect(tokenStorage.setItem).toHaveBeenCalledWith(
+    expect.stringContaining('last-workspace-'),
+    expect.stringContaining(secondMembership.tenantId),
+  );
+  expect(firstClose).toHaveBeenCalled();
+});
+it('clears the resume pointer after a write already in flight when sign-out starts', async () => {
+  const opened = await connect('https://example.org', 'key').open('user', 'secret');
+  if (!opened.ok) throw new Error('Expected login');
+  if (!opened.value.activate) throw new Error('Expected activation contract');
+  const workspace = workspaceFixture().workspace;
+  jest.mocked(openWorkspace).mockResolvedValue(workspace);
+  const selected = await opened.value.select(membership);
+  if (!selected.ok) throw new Error('Expected selected workspace');
+
+  let finishWrite!: () => void;
+  let writeStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    writeStarted = resolve;
+  });
+  jest.mocked(tokenStorage.setItem).mockImplementationOnce(async () => {
+    writeStarted();
+    await new Promise<void>((resolve) => {
+      finishWrite = resolve;
+    });
+  });
+  const activation = opened.value.activate(selected.value);
+  await started;
+  const signOut = opened.value.close();
+  finishWrite();
+  await activation;
+  await signOut;
+  expect(tokenStorage.removeItem).toHaveBeenCalled();
+  expect(mockSignOut).toHaveBeenCalled();
 });
 it('handles missing, corrupt, denied and failed-login states', async () => {
   const access = connect('https://example.org', 'key');

@@ -35,11 +35,12 @@ function makeSource(rows: readonly Item[], pageSize = 2) {
   };
 }
 
-it('defers reads until subscribe and keeps each list window independent', () => {
+it('reads the initial window at construction and keeps each list window independent', () => {
   const rows = Array.from({ length: 5 }, (_, index) => ({ id: String(index), name: 'Item ' + String(index) }));
   const first = makeSource(rows);
   const second = makeSource(rows);
-  expect(first.reads()).toBe(0);
+  expect(first.reads()).toBe(1);
+  expect(first.source.getSnapshot().items).toHaveLength(2);
 
   const stopFirst = first.source.subscribe(() => {});
   const stopSecond = second.source.subscribe(() => {});
@@ -50,6 +51,50 @@ it('defers reads until subscribe and keeps each list window independent', () => 
 
   stopFirst();
   stopSecond();
+});
+
+it('captures an initial read failure and retries it after observation starts', () => {
+  let shouldFail = true;
+  const source = createWindowedList<Item>({
+    pageSize: 2,
+    getKey: (item) => item.id,
+    queryWindow: () => {
+      if (shouldFail) throw new Error('sqlite busy');
+      return [];
+    },
+    subscribeTable: () => () => {},
+  });
+  expect(source.getSnapshot().error).toMatchObject({ kind: 'storage', retryable: true });
+
+  const stop = source.subscribe(() => {});
+  shouldFail = false;
+  source.retry();
+  expect(source.getSnapshot()).toMatchObject({ items: [], hasMore: false, error: null });
+  stop();
+});
+
+it('reconciles writes made before first subscription and while detached', () => {
+  let rows: Item[] = [{ id: 'one', name: 'One' }];
+  let revision = 0;
+  const source = createWindowedList<Item>({
+    pageSize: 2,
+    getKey: (item) => item.id,
+    queryWindow: (limit) => rows.slice(0, limit).map((item) => ({ ...item })),
+    getRevision: () => revision,
+    subscribeTable: () => () => {},
+  });
+  rows = [...rows, { id: 'two', name: 'Two' }];
+  revision += 1;
+  const stop = source.subscribe(() => {});
+  expect(source.getSnapshot().items.map((item) => item.id)).toEqual(['one', 'two']);
+  stop();
+  rows = [
+    { id: 'one', name: 'One' },
+    { id: 'two', name: 'Updated while detached' },
+  ];
+  revision += 1;
+  source.subscribe(() => {})();
+  expect(source.getSnapshot().items[1]?.name).toBe('Updated while detached');
 });
 
 it('keeps its snapshot and avoids notifying when fresh rows have the same keys and values', () => {

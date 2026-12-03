@@ -41,7 +41,7 @@ function useReviewAction() {
   return { execute, busy, error };
 }
 
-export function useEvidenceReviewViewModel(repository: EvidenceReviewRepository) {
+export function useEvidenceReviewViewModel(repository: EvidenceReviewRepository, initialEvidenceId?: string) {
   const [page, setPage] = useState<EvidencePage>({ evidence: [], nextEvidenceId: null, serverTime: 0 });
   const [selected, setSelected] = useState<StockEvidence | null>(null);
   const { execute, busy, error } = useReviewAction();
@@ -55,21 +55,24 @@ export function useEvidenceReviewViewModel(repository: EvidenceReviewRepository)
       ),
     [execute, repository],
   );
+  const select = useCallback(
+    (id: string) => execute(() => repository.getEvidence(id), setSelected),
+    [execute, repository],
+  );
   useEffect(() => {
-    void load();
-  }, [load]);
-  const select = (id: string) => execute(() => repository.getEvidence(id), setSelected);
+    if (initialEvidenceId) void select(initialEvidenceId);
+    else void load();
+  }, [initialEvidenceId, load, select]);
   async function decide(outcome: EvidenceOutcome) {
-    if (!selected) return;
-    if (
-      await execute(
-        () => decideStockEvidence(repository, selected.evidenceId, outcome),
-        () => {
-          setSelected(null);
-        },
-      )
-    )
-      await load();
+    if (!selected) return false;
+    const saved = await execute(
+      () => decideStockEvidence(repository, selected.evidenceId, outcome),
+      () => {
+        if (!initialEvidenceId) setSelected(null);
+      },
+    );
+    if (saved && !initialEvidenceId) await load();
+    return saved;
   }
   return {
     page,
