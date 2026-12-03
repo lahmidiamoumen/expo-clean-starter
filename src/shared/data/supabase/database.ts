@@ -297,13 +297,13 @@ export type Database = {
           tenant_id: string
         }
         Insert: {
-          discrepancy?: boolean | null
+          discrepancy?: never
           item_id: string
           quantity?: number
           tenant_id: string
         }
         Update: {
-          discrepancy?: boolean | null
+          discrepancy?: never
           item_id?: string
           quantity?: number
           tenant_id?: string
