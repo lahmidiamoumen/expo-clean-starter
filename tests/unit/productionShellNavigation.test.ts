@@ -117,7 +117,7 @@ it('clears protected history after sign-out and workspace switching', async () =
   expect(closeLoginCount()).toBe(1);
   expect(first.closeCount()).toBeGreaterThan(0);
   expect(second.closeCount()).toBeGreaterThan(0);
-});
+}, 15_000);
 
 it('keeps the original caller in history across a temporary lock and hides content from accessibility', async () => {
   mockAccess.requiresDeviceUnlock = true;

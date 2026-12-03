@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, useColorScheme } from 'react-native';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { useColorScheme } from 'react-native';
 
 const palettes = {
   light: {
@@ -13,7 +13,7 @@ const palettes = {
     onPrimary: '#ffffff',
     danger: '#8a2924',
     warning: '#765a00',
-    focus: '#005fcc',
+    info: '#005fcc',
   },
   dark: {
     canvas: '#111714',
@@ -26,7 +26,7 @@ const palettes = {
     onPrimary: '#10251b',
     danger: '#ffb4a9',
     warning: '#f3cd6a',
-    focus: '#a9c7ff',
+    info: '#a9c7ff',
   },
 } as const;
 
@@ -47,73 +47,18 @@ type Theme = {
   readonly colors: (typeof palettes)[keyof typeof palettes];
   readonly spacing: typeof spacing;
   readonly typography: typeof typography;
-  readonly reduceMotion: boolean;
-  readonly reduceTransparency: boolean;
-  readonly preferencesReady: boolean;
 };
 
-const fallbackTheme: Theme = {
-  colorScheme: 'light',
-  colors: palettes.light,
-  spacing,
-  typography,
-  reduceMotion: true,
-  reduceTransparency: true,
-  preferencesReady: false,
-};
+const fallbackTheme: Theme = { colorScheme: 'light', colors: palettes.light, spacing, typography };
 const ThemeContext = createContext<Theme>(fallbackTheme);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const systemScheme = useColorScheme();
-  const [reduceMotion, setReduceMotion] = useState(true);
-  const [reduceTransparency, setReduceTransparency] = useState(true);
-  const [preferencesReady, setPreferencesReady] = useState(false);
-  const receivedMotionEvent = useRef(false);
-  const receivedTransparencyEvent = useRef(false);
   const colorScheme = systemScheme === 'dark' ? 'dark' : 'light';
 
-  useEffect(() => {
-    let active = true;
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
-      receivedMotionEvent.current = true;
-      setReduceMotion(enabled);
-      setPreferencesReady(true);
-    });
-    const transparencySubscription = AccessibilityInfo.addEventListener('reduceTransparencyChanged', (enabled) => {
-      receivedTransparencyEvent.current = true;
-      setReduceTransparency(enabled);
-      setPreferencesReady(true);
-    });
-
-    void Promise.allSettled([
-      AccessibilityInfo.isReduceMotionEnabled(),
-      AccessibilityInfo.isReduceTransparencyEnabled(),
-    ]).then(([motion, transparency]) => {
-      if (!active) return;
-      if (motion.status === 'fulfilled' && !receivedMotionEvent.current) setReduceMotion(motion.value);
-      if (transparency.status === 'fulfilled' && !receivedTransparencyEvent.current)
-        setReduceTransparency(transparency.value);
-      setPreferencesReady(true);
-    });
-
-    return () => {
-      active = false;
-      subscription.remove();
-      transparencySubscription.remove();
-    };
-  }, []);
-
   const theme = useMemo<Theme>(
-    () => ({
-      colorScheme,
-      colors: palettes[colorScheme],
-      spacing,
-      typography,
-      reduceMotion,
-      reduceTransparency,
-      preferencesReady,
-    }),
-    [colorScheme, preferencesReady, reduceMotion, reduceTransparency],
+    () => ({ colorScheme, colors: palettes[colorScheme], spacing, typography }),
+    [colorScheme],
   );
 
   return <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>;

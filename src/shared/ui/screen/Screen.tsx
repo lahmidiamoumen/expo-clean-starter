@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, View, type ScrollViewProps, type StyleProp, typ
 import { SafeAreaView, type Edges } from 'react-native-safe-area-context';
 import { useTheme } from '../theme';
 
-type ScreenMode = 'static' | 'scroll' | 'list';
+type ScreenMode = 'static' | 'scroll';
 
 interface ScreenProps {
   readonly mode?: ScreenMode;
@@ -33,21 +33,9 @@ export function Screen({ mode = 'static', children, edges = defaultEdges, conten
 
   return (
     <SafeAreaView edges={edges} style={[styles.safeArea, { backgroundColor: theme.colors.canvas }]}>
-      <View
-        style={[
-          mode === 'list' ? styles.listContent : styles.staticContent,
-          { gap: theme.spacing.md, padding: spacing },
-          contentStyle,
-        ]}>
-        {children}
-      </View>
+      <View style={[styles.staticContent, { gap: theme.spacing.md, padding: spacing }, contentStyle]}>{children}</View>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1 },
-  staticContent: { flex: 1 },
-  scrollContent: { flexGrow: 1 },
-  listContent: { flex: 1 },
-});
+const styles = StyleSheet.create({ safeArea: { flex: 1 }, staticContent: { flex: 1 }, scrollContent: { flexGrow: 1 } });

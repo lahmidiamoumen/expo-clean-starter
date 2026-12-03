@@ -10,7 +10,7 @@ export function Banner({ message, tone = 'info' }: { message: string; tone?: Ban
     error: theme.colors.danger,
     warning: theme.colors.warning,
     success: theme.colors.primary,
-    info: theme.colors.focus,
+    info: theme.colors.info,
   };
   const color = toneColors[tone];
   return (

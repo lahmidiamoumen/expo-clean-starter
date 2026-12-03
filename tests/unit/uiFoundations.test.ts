@@ -17,9 +17,9 @@ function renderWithTheme(element: ReactElement): Promise<RenderResult> {
   return render(createElement(ThemeProvider, null, element));
 }
 
-it('gives list screens one non-scrolling content container', async () => {
+it('gives a list inside a static screen one non-scrolling content container', async () => {
   const screen = await renderWithTheme(
-    createElement(Screen, { mode: 'list', children: createElement(View, { testID: 'list' }) }),
+    createElement(Screen, { mode: 'static', children: createElement(View, { testID: 'list' }) }),
   );
 
   expect(screen.getByTestId('list')).toBeTruthy();

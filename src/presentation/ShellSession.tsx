@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -28,7 +28,7 @@ export function ShellSessionOwner({ children }: { children: ReactNode }) {
   const session = useWorkspaceSession();
   const lock = useDeviceLock(access);
   const theme = useTheme();
-  const value = useMemo(() => ({ ...session, access }), [session, access]);
+  const value = { ...session, access };
   const covered = lock.covered || !lock.unlocked || session.recoveryRequired;
 
   return (

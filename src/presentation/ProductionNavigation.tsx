@@ -35,7 +35,7 @@ function FeaturesWorkspaceScreen({
   const compatibilityMessage = getCompatibilityMessage(compatibility, () => workspace.unresolvedWork());
 
   return (
-    <Screen mode="list">
+    <Screen mode="static">
       <FlatList
         data={workspace.features}
         keyExtractor={(feature) => feature.id}
